@@ -1,10 +1,19 @@
 title: AegisOps AI Engineering Blog
 description: Engineering a Human-Supervised Crisis Decision Platform
+author: Avnish Singh
+url: "https://avnish1505.github.io"
+baseurl: "/aegisops-ai-blog"
+timezone: Asia/Kolkata
 theme: minima
 markdown: kramdown
+permalink: /:title/
 
 plugins:
   - jekyll-seo-tag
+
+exclude:
+  - README.md
+  - LICENSE
 
 defaults:
   - scope:

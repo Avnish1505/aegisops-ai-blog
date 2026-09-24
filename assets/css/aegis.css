@@ -135,6 +135,36 @@ a:hover{color:var(--ink)}
 .site-footer strong{color:var(--ivory);font-weight:600}
 .site-footer a{color:#EBB9A2}
 
+/* posts: home list, archived note, post navigation */
+.shell.is-single{grid-template-columns:minmax(0,var(--measure))}
+.prose .intro{font-size:1.06rem;color:var(--ink-2);margin:0 0 2.6rem}
+.post-list{display:grid;gap:1.1rem;margin:0 0 2rem}
+.post-card{position:relative;background:#fff;border:1px solid var(--line);border-radius:18px;padding:1.35rem clamp(1.1rem,3vw,1.7rem) 1.25rem;transition:border-color .2s}
+.post-card:hover{border-color:var(--ink-2)}
+.post-card.is-archived{background:transparent;border-style:dashed}
+.prose .post-meta{font-family:var(--sans);font-size:.85rem;color:var(--muted);margin:0 0 .4rem;display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+.post-meta .tag{font-size:.74rem;font-weight:600;color:var(--ink-2);border:1px solid #C9C3B5;border-radius:999px;padding:.02rem .55rem}
+.prose .post-card h2{font-size:1.32rem;line-height:1.28;margin:0 0 .55rem;padding:0;border:0}
+.prose .post-card h2::before{display:none}
+.post-card h2 a{color:var(--ink);text-decoration:none}
+.post-card h2 a::after{content:"";position:absolute;inset:0;border-radius:18px}
+.post-card:hover h2 a{color:var(--clay-deep)}
+.prose .post-card p:last-child{margin:0;font-size:.95em;color:var(--ink-2)}
+.hero-meta span.is-archived::before{background:var(--clay)}
+.archived-note{font-family:var(--sans);font-size:.92rem;line-height:1.55;color:var(--ink-2);background:var(--clay-soft);border-radius:14px;padding:1rem 1.2rem;margin:0 0 2.6rem}
+.prose .archived-note p{margin:0}
+.archived-note strong{color:#8E3F29}
+.post-nav{font-family:var(--sans);font-size:.92rem;line-height:1.4;margin-top:4.5rem;padding-top:1.6rem;border-top:1px solid var(--line);display:grid;gap:1rem}
+.post-nav a{text-decoration:none;color:var(--ink)}
+.post-nav a:hover{color:var(--clay-deep)}
+.post-nav small{display:block;color:var(--muted);font-size:.78rem;margin-bottom:.15rem}
+.post-nav .post-nav-all{color:var(--clay-deep);font-weight:600}
+.code-wrap:has(.mermaid){background:#fff;border:1px solid var(--line);border-radius:14px;padding:1rem}
+.code-wrap:has(.mermaid) .copy-btn{display:none}
+.shot{margin:2rem 0 2.4rem}
+.shot img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
+.shot figcaption{font-family:var(--sans);font-size:.82rem;line-height:1.5;color:var(--muted);margin-top:.6rem}
+
 /* responsive */
 @media (max-width:1000px){
   .hero-inner{grid-template-columns:1fr}

@@ -26,13 +26,22 @@
     <div class="hero-inner">
       <div class="hero-text" id="hero-text">
         <p class="hero-kicker">{{ site.description }}</p>
-        <p class="hero-meta"><span id="read-time"></span></p>
+        {%- if page.date %}
+        <p class="hero-meta">
+          <span><time datetime="{{ page.date | date_to_xmlschema }}">{{ page.date | date: "%-d %B %Y" }}</time></span>
+          {%- if page.archived %}<span class="is-archived">Archived</span>{% endif %}
+          <span id="read-time"></span>
+        </p>
+        {%- else %}
+        <p class="hero-meta"><span>{{ site.posts | size }} posts</span></p>
+        {%- endif %}
       </div>
       <figure class="hero-art" aria-hidden="false"></figure>
     </div>
   </section>
 
-  <div class="shell">
+  <div class="shell{% unless page.date %} is-single{% endunless %}">
+    {%- if page.date %}
     <nav class="toc" aria-label="Contents">
       <div class="toc-inner">
         <button class="toc-toggle" type="button" aria-expanded="false"><span>Contents</span></button>
@@ -40,8 +49,23 @@
         <ul id="toc-list"></ul>
       </div>
     </nav>
+    {%- endif %}
     <article class="prose" id="prose">
+      {%- if page.archived %}
+      <aside class="archived-note">{{ page.archived | markdownify }}</aside>
+      {%- endif %}
       {{ content }}
+      {%- if page.date %}
+      <nav class="post-nav" aria-label="More posts">
+        <a class="post-nav-all" href="{{ '/' | relative_url }}">All posts</a>
+        {%- if page.next %}
+        <a class="post-nav-link" href="{{ page.next.url | relative_url }}"><small>Newer</small>{{ page.next.title }}</a>
+        {%- endif %}
+        {%- if page.previous %}
+        <a class="post-nav-link" href="{{ page.previous.url | relative_url }}"><small>Older</small>{{ page.previous.title }}</a>
+        {%- endif %}
+      </nav>
+      {%- endif %}
     </article>
   </div>
 
