@@ -17,7 +17,7 @@
 </head>
 <body class="{% if page.home %}is-home{% elsif page.date %}is-post{% if page.design == "panes" %} is-panes{% endif %}{% else %}is-page{% endif %}">
   <a class="skip" href="#main">Skip to content</a>
-  <canvas id="map" class="map" aria-hidden="true" data-base="{{ '/assets/' | relative_url }}"></canvas>
+  <div class="sea"><canvas id="map" class="map" aria-hidden="true" data-base="{{ '/assets/' | relative_url }}"></canvas></div>
 
   <header class="bar">
     <a class="brand" href="{{ '/' | relative_url }}">

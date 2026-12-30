@@ -81,6 +81,7 @@ uniform float uFogged;      // 1 for the fogged window
 uniform float uEnd;         // bottom of the header on screen
 uniform float uFlood;       // 1 where the page lies under water (home)
 uniform sampler2D uPond;    // height of that water, from POND
+uniform vec2 uPondAt;       // how far the page has moved since, and how far we are between two steps
 uniform sampler2D uFog;     // where the window has been wiped
 uniform vec3 uRod;          // seam x, half width, bottom edge; half width 0 for none
 uniform vec4 uPane[8];      // centre x,y and half size
@@ -145,20 +146,20 @@ vec3 rod(vec2 p){
   c+=vec3(.72,1.,.94)*.50*exp(-pow((t-.74)*9.,2.));
   return c;
 }
+float level(vec2 uv){vec2 h=textureLod(uPond,uv,0.).rg;return mix(h.g,h.r,uPondAt.y);}
 // the city and the headline seen through moving water
 vec3 flooded(vec2 p){
-  vec2 px=1./vec2(textureSize(uPond,0)),uv=p/uRes;
-  float h=textureLod(uPond,uv,0.).r;
-  vec2 g=vec2(textureLod(uPond,uv+vec2(px.x,0.),0.).r-textureLod(uPond,uv-vec2(px.x,0.),0.).r,
-              textureLod(uPond,uv+vec2(0.,px.y),0.).r-textureLod(uPond,uv-vec2(0.,px.y),0.).r);
+  vec2 px=1./vec2(textureSize(uPond,0)),uv=p/uRes+vec2(0.,uPondAt.x);
+  float h=level(uv);
+  vec2 g=vec2(level(uv+vec2(px.x,0.))-level(uv-vec2(px.x,0.)),level(uv+vec2(0.,px.y))-level(uv-vec2(0.,px.y)));
   if(dot(g,g)<4e-6)return world(p,0.);              // still water: nothing to bend
-  g=clamp(g,-.7,.7);
+  g*=.85/(1.+1.5*length(g));                         // steep waves flatten off instead of tearing the picture
   vec2 off=g*clamp(uRes.x*.055,24.,72.);         // gentler where the headline is small
   vec3 c=world(p+off,0.);
   if(dot(g,g)>.004){c.r=world(p+off*1.10,0.).r;c.b=world(p+off*.90,0.).b;} // colours split only on steep waves
   float slope=dot(g,vec2(-.55,-.835));              // facing the light, or away from it
-  c*=1.+clamp(slope*1.5,-.55,.5);
-  c+=vec3(.80,1.,.98)*smoothstep(.10,.42,slope)*.65;
+  c*=1.+clamp(slope*1.5,-.42,.4);
+  c+=vec3(.80,1.,.98)*smoothstep(.08,.44,slope)*.54;
   c+=vec3(.35,.75,.75)*smoothstep(.03,.30,h)*.14;   // light gathers under the crests
   return c;
 }
@@ -327,10 +328,11 @@ uniform vec4 uDrop[10];     // x, y, radius in cells, and how hard it lands
 out vec4 o;
 void main(){
   vec2 q=1./uGrid,uv=gl_FragCoord.xy*q+vec2(0.,uShift);
-  #define T(x,y) textureLod(uPond,uv+vec2(x,y)*q,0.).r
+  #define T(x,y) textureLod(uPond,uv+vec2(x,y)*q,0.).rg
   vec2 s=textureLod(uPond,uv,0.).rg;
-  float around=.2*(T(1.,0.)+T(-1.,0.)+T(0.,1.)+T(0.,-1.))+.05*(T(1.,1.)+T(-1.,1.)+T(1.,-1.)+T(-1.,-1.));
-  float h=(s.r+(s.r-s.g)*.991+1.25*(around-s.r))*.9975;
+  vec2 a=.2*(T(1.,0.)+T(-1.,0.)+T(0.,1.)+T(0.,-1.))+.05*(T(1.,1.)+T(-1.,1.)+T(1.,-1.)+T(-1.,-1.));
+  // a little of the neighbours' speed: thick water, which rounds off the small jagged ripples
+  float h=(s.r+mix(s.r-s.g,a.r-a.g,.16)*.990+1.25*(a.r-s.r))*.9975;
   for(int i=0;i<10;i++){if(i>=uDrops)break;vec2 d=(gl_FragCoord.xy-uDrop[i].xy)/uDrop[i].z;h+=uDrop[i].w*exp(-dot(d,d));}
   o=vec4(clamp(h,-3.,3.),s.r,0.,1.);
 }`;
@@ -351,7 +353,7 @@ void main(){
   var prog, painter, breaker = null, U = {}, V = {};
   try { prog = program(FRAG); painter = program(CITY); if (isGate) breaker = program(SHARD_FRAG, SHARD_VERT); } catch (e) { console.error(e); root.classList.add("no-gl"); return; }
   gl.useProgram(prog);
-  var NAMES = ["uFlood", "uPond", "uBreak", "uGate", "uFogged", "uEnd", "uFog", "uHit", "uRes", "uScale", "uCam", "uZoom", "uTime", "uLayerY", "uLayerH", "uLens", "uRod", "uPane", "uPanes",
+  var NAMES = ["uFlood", "uPond", "uPondAt", "uBreak", "uGate", "uFogged", "uEnd", "uFog", "uHit", "uRes", "uScale", "uCam", "uZoom", "uTime", "uLayerY", "uLayerH", "uLens", "uRod", "uPane", "uPanes",
     "uCity", "uBase", "uRoads", "uWater", "uVeg", "uClaim", "uTruth"];
   NAMES.forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); if (breaker) V[n] = gl.getUniformLocation(breaker, n); });
   var screenArray = gl.createVertexArray(); gl.bindVertexArray(screenArray);
@@ -411,14 +413,22 @@ void main(){
   }
 
   /* ---------- size and camera ---------- */
-  var W = 0, H = 0, heroH = 0, docH = 0, px = 1, quality = Math.min(devicePixelRatio || 1, fine ? 2 : 1.5);
+  /* Touch scrolling runs on its own thread, so a fixed canvas would trail behind the page. There the
+     canvas rides along with the page instead, with OVER pixels to spare above and below, and is put
+     back in place each time it is drawn. */
+  var OVER = fine ? 0 : 120;
+  if (!fine) root.classList.add("touch");
+  var W = 0, H = 0, tall = 0, heroH = 0, docH = 0, px = 1, quality = 0, refit = false;
+  var saved = {}; try { saved = JSON.parse(sessionStorage.getItem("glass") || "{}"); } catch (e) {}
+  function remember() { try { sessionStorage.setItem("glass", JSON.stringify({ quality: quality, still: pond.dropped })); } catch (e) {} }
   var view = { x: 0, y: 0, zoom: 0 };   // map position of the hero's top-left corner
 
   function measure() {
-    W = root.clientWidth; H = canvas.clientHeight || innerHeight;
+    W = root.clientWidth; tall = canvas.clientHeight || innerHeight + 2 * OVER; H = tall - 2 * OVER;
     heroH = hero ? hero.offsetHeight : 0; docH = root.scrollHeight;
-    canvas.width = Math.round(W * quality); canvas.height = Math.round(H * quality);
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    // sharp, but never more than about 3.4 million pixels a frame
+    if (!quality) quality = Math.min(devicePixelRatio || 1, fine ? 2 : 1.5, Math.max(.9, Math.sqrt(3.4e6 / (W * tall))), saved.quality || 9);
+    refit = true;
     // pixels per map width: wide enough for the route, never less than the screen needs
     px = isScene ? Math.max(W * 1.72, H * 1.75, 1150) : Math.max(W * 1.35, 1500);
     view.zoom = 1 / px;
@@ -440,7 +450,7 @@ void main(){
     var room = Math.max(0, .97 - view.y - (heroH + H) / px) * px;
     var left = Math.max(1, docH - heroH - H);
     var drift = isScene ? Math.min(.22, room / left) : 0;
-    return [view.x + (isScene && !isHome ? .22 * Math.min(1, rest / left) : 0), view.y + (first * (isScene ? 1 : .35) + rest * drift) / px];
+    return [view.x + (isScene && !isHome ? .22 * Math.min(1, rest / left) : 0), view.y + (first * (isScene ? 1 : .35) + rest * drift - OVER) / px];
   }
 
   /* ---------- the two drawings under and over the glass ---------- */
@@ -748,6 +758,7 @@ void main(){
     seam.hidden = false;
   }
   function slide(x) {
+    rod.swept = true;
     rod.share = Math.max(.04, Math.min(.96, x / W)); rod.to = rod.share * W;
     seam.setAttribute("aria-valuenow", Math.round(rod.share * 100)); wake();
   }
@@ -762,7 +773,7 @@ void main(){
   }
 
   /* ---------- the water on the homepage ---------- */
-  var pond = { on: false, prog: null, tex: [], fb: [], w: 0, h: 0, cell: 3, drops: [], owed: 0, top: 0, until: 0, rain: 0, at: null };
+  var pond = { on: false, prog: null, tex: [], fb: [], w: 0, h: 0, cell: 3, drops: [], owed: 0, top: 0, until: 0, rain: 0, at: null, slip: 0, blend: 1 };
   function setupPond() {
     if (!isHome || still) return;
     if (!pond.prog) {
@@ -770,9 +781,9 @@ void main(){
       try { pond.prog = program(POND); } catch (e) { console.error(e); return; }
       ["uPond", "uGrid", "uShift", "uDrops", "uDrop"].forEach(function (n) { pond[n] = gl.getUniformLocation(pond.prog, n); });
     }
-    if (pond.dropped) return;
-    var size = [W, H] + ""; if (pond.on && pond.size === size) return;   // same page, new resolution: keep the waves
-    pond.size = size; pond.cell = Math.max(2.6, W / 520); pond.w = Math.round(W / pond.cell); pond.h = Math.round(H / pond.cell);
+    if (pond.dropped || saved.still) return;
+    var size = [W, tall] + ""; if (pond.on && pond.size === size) return;   // same page, new resolution: keep the waves
+    pond.size = size; pond.cell = Math.max(2.6, W / 520); pond.w = Math.round(W / pond.cell); pond.h = Math.round(tall / pond.cell);
     gl.activeTexture(gl.TEXTURE7);
     for (var i = 0; i < 2; i++) {
       pond.tex[i] = pond.tex[i] || gl.createTexture(); pond.fb[i] = pond.fb[i] || gl.createFramebuffer();
@@ -793,16 +804,19 @@ void main(){
   // x, y and radius in screen pixels
   function splash(x, y, r, force) {
     if (!pond.on || pond.drops.length > 40) return;
-    pond.drops.push([x / pond.cell, y / pond.cell, r / pond.cell, force]); pond.until = performance.now() + 3200; ask();
+    pond.drops.push([x / pond.cell, (y + OVER) / pond.cell, r / pond.cell, force]); pond.until = performance.now() + 3200; ask();
   }
   function flow(dt, top) {
     if (top < heroH && (pond.rain -= dt) < 0) {
       pond.rain = 140 + Math.random() * 420;
-      splash(Math.random() * W, Math.random() * H, 5 + Math.random() * 5, -(.4 + Math.random() * .6));
+      splash(Math.random() * W, Math.random() * H, 9 + Math.random() * 7, -(.35 + Math.random() * .4));
     }
     pond.owed = Math.min(pond.owed + dt, 50);
-    var steps = Math.min(dt > 30 ? 3 : 6, Math.floor(pond.owed / 8.33)), shift = (top - pond.top) / H; if (!steps) return;
-    pond.owed -= steps * 8.33; pond.top = top;
+    var steps = Math.min(dt > 30 ? 3 : 6, Math.floor(pond.owed / 8.33)), shift = (top - pond.top) / tall;
+    pond.owed = steps ? (pond.owed - steps * 8.33) % 8.33 : pond.owed;
+    pond.slip = steps ? 0 : shift; pond.blend = Math.max(0, Math.min(1, pond.owed / 8.33));
+    if (!steps) return;
+    pond.top = top;
     gl.useProgram(pond.prog); gl.viewport(0, 0, pond.w, pond.h); gl.activeTexture(gl.TEXTURE7);
     gl.uniform1i(pond.uPond, 7); gl.uniform2f(pond.uGrid, pond.w, pond.h);
     for (var i = 0; i < steps; i++) {
@@ -856,6 +870,12 @@ void main(){
   }
 
   /* ---------- frames ---------- */
+  // a critically damped spring: starts gently, never overshoots, and feels the same at any frame rate
+  function ease(o, key, to, time, dt) {
+    if (still) { o[key] = to; return; }
+    var v = "v_" + key, w = 2 / time, x = w * dt, e = 1 / (1 + x + .48 * x * x + .235 * x * x * x), c = o[key] - to, t = ((o[v] || 0) + w * c) * dt;
+    o[v] = ((o[v] || 0) - w * t) * e; o[key] = to + (c + t) * e;
+  }
   var glassEls = [].slice.call(document.querySelectorAll("[data-glass]"));
   var paneAt = [];
   function measurePanes() {
@@ -867,7 +887,11 @@ void main(){
   /* Wheel scrolling runs here, in the same frame that draws the glass. The browser would otherwise
      scroll the text on another thread and the glass would trail behind it. Touch, keyboard, scrollbar
      and links scroll as usual. */
-  var glide = { on: false, y: 0, to: 0, set: -1 };
+  var glide = { on: false, y: 0, to: 0, time: .16 };
+  function glideTo(y, time) {
+    if (!glide.on) { glide.on = true; glide.y = scrollY; glide.v_y = 0; }
+    glide.to = Math.max(0, Math.min(root.scrollHeight - innerHeight, y)); glide.time = time; wake();
+  }
   function scrollsItself(el, dy) {
     for (; el && el !== document.body && el.nodeType === 1; el = el.parentElement) {
       if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY) &&
@@ -879,12 +903,21 @@ void main(){
     addEventListener("wheel", function (e) {
       if (e.defaultPrevented || e.ctrlKey || e.shiftKey || broken || Math.abs(e.deltaX) > Math.abs(e.deltaY) || scrollsItself(e.target, e.deltaY)) return;
       e.preventDefault();
-      if (!glide.on) { glide.on = true; glide.y = glide.to = scrollY; }
-      var unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? H * .9 : 1;
-      glide.to = Math.max(0, Math.min(root.scrollHeight - innerHeight, glide.to + e.deltaY * unit));
-      wake();
+      var by = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? H * .9 : 1);
+      // a trackpad already sends a smooth stream, so follow it closely; a wheel notch needs more easing
+      glideTo((glide.on ? glide.to : scrollY) + by, Math.abs(by) < 50 ? .07 : .17);
     }, { passive: false });
     ["keydown", "pointerdown", "hashchange"].forEach(function (n) { addEventListener(n, function () { glide.on = false; }, true); });
+    // links to a place on this page glide there too
+    document.addEventListener("click", function (e) {
+      var a = e.target.closest && e.target.closest("a[href*='#']");
+      if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || a.pathname !== location.pathname || a.host !== location.host) return;
+      var to = document.getElementById(decodeURIComponent(a.hash.slice(1))); if (!to) return;
+      e.preventDefault(); history.pushState(null, "", a.hash);
+      if (!to.hasAttribute("tabindex")) { to.tabIndex = -1; to.style.outline = "none"; }
+      to.focus({ preventScroll: true });
+      glideTo(to.getBoundingClientRect().top + scrollY - 96, .42);
+    });
   }
 
   var ready = false, queued = false, last = 0, clock = 0, slow = 0, frames = 0, awake = 0, broken = false;
@@ -895,30 +928,32 @@ void main(){
     queued = false;
     if (!ready) return;
     var dt = Math.min(60, now - last);
+    // resizing empties the canvas, so it only happens right before a new picture goes in
+    if (refit) { refit = false; canvas.width = Math.round(W * quality); canvas.height = Math.round(tall * quality); gl.viewport(0, 0, canvas.width, canvas.height); }
     if (glide.on) {
-      glide.y += (glide.to - glide.y) * (1 - Math.exp(-dt / 95));
-      if (Math.abs(glide.to - glide.y) < .4) { glide.y = glide.to; glide.on = false; }
+      ease(glide, "y", glide.to, glide.time, dt / 1000);
+      if (Math.abs(glide.to - glide.y) < .4 && Math.abs(glide.v_y) < 12) { glide.y = glide.to; glide.on = false; }
       scrollTo({ top: glide.y, behavior: "instant" });
     }
-    var top = scrollY, heroSeen = top < heroH;
-    var moving = Math.abs(lens.tx - lens.x) + Math.abs(lens.ty - lens.y) + Math.abs(rod.to - rod.x) > .3 || glide.on || (sheet.dir > 0 ? sheet.t < 3 : sheet.t > 0) || now < pond.until;
+    var top = scrollY, origin = top - OVER, heroSeen = top < heroH;
+    var moving = Math.abs(lens.tx - lens.x) + Math.abs(lens.ty - lens.y) + Math.abs(rod.to - rod.x) > .3 || glide.on || (sheet.dir > 0 ? sheet.t < 3 : sheet.t > 0) || now < pond.until || (isFog && heroSeen && !still);
     // between movements the water only needs about 30 frames a second
     if (now > awake && !moving && dt < 30) { ask(); return; }
     last = now;
     if (!still) clock += dt / 1000;
-    var ease = still ? 1 : 1 - Math.pow(.0009, dt / 1000 * (lens.touched ? 1.7 : .55));
-    var lx = (lens.tx - lens.x) * ease, ly = (lens.ty - lens.y) * ease, run = Math.hypot(lx, ly);
-    lens.x += lx; lens.y += ly;
+    var lx = lens.x, ly = lens.y, slowly = lens.held ? .06 : lens.touched ? .15 : .85;
+    ease(lens, "x", lens.tx, slowly, dt / 1000); ease(lens, "y", lens.ty, slowly, dt / 1000);
+    lx = lens.x - lx; ly = lens.y - ly; var run = Math.hypot(lx, ly);
     if (pond.on && heroSeen) {
       // the glass sits in the water: it piles waves up in front and leaves a hollow behind
       if (run > .8) {
-        var push = Math.min(.30, run * .013), ux = lx / run * lens.r * .92, uy = ly / run * lens.r * .92;
+        var push = Math.min(.26, run * .0105), ux = lx / run * lens.r * .92, uy = ly / run * lens.r * .92;
         splash(lens.x + ux, lens.y - top + uy, lens.r * .34, push); splash(lens.x - ux, lens.y - top - uy, lens.r * .34, -push);
       }
     }
     if (pond.on) flow(dt, top);
 
-    rod.x += (rod.to - rod.x) * (still || rod.held ? 1 : 1 - Math.pow(.16, dt / 1000));
+    if (rod.held) { rod.x = rod.to; rod.v_x = 0; } else ease(rod, "x", rod.to, rod.swept ? .22 : 1.3, dt / 1000);
 
     if (isGate) {
       if (!sheet.used && !still && top > heroH * .14) breakSheet();   // scrolling past it breaks it too
@@ -928,18 +963,18 @@ void main(){
     if (isFog && heroSeen) breathe(now, dt);
     var cam = camera(), panes = new Float32Array(32), n = 0;
     paneAt.forEach(function (r) {
-      var y = r[1] - top;
-      if (n < 8 && r[2] > 1 && y + r[3] > -60 && y - r[3] < H + 60) panes.set([r[0], y, r[2], r[3]], n++ * 4);
+      var y = r[1] - origin;
+      if (n < 8 && r[2] > 1 && y + r[3] > -60 && y - r[3] < tall + 60) panes.set([r[0], y, r[2], r[3]], n++ * 4);
     });
     function set(L) {
-      gl.uniform2f(L.uRes, W, H); gl.uniform1f(L.uScale, quality);
+      gl.uniform2f(L.uRes, W, tall); gl.uniform2f(L.uPondAt, pond.slip, pond.blend); gl.uniform1f(L.uScale, quality);
       gl.uniform2f(L.uCam, cam[0], cam[1]); gl.uniform1f(L.uZoom, view.zoom);
-      gl.uniform1f(L.uTime, clock); gl.uniform1f(L.uBase, Math.log2(citySize / px / quality) - .45); gl.uniform1f(L.uLayerY, top); gl.uniform1f(L.uLayerH, Math.max(1, heroH));
-      gl.uniform3f(L.uLens, lens.x, lens.y - top, isHome && heroSeen ? lens.r : 0);
-      gl.uniform3f(L.uRod, rod.x, isWipe && heroSeen ? rod.w : 0, heroH - top);
+      gl.uniform1f(L.uTime, clock); gl.uniform1f(L.uBase, Math.log2(citySize / px / quality) - .45); gl.uniform1f(L.uLayerY, origin); gl.uniform1f(L.uLayerH, Math.max(1, heroH));
+      gl.uniform3f(L.uLens, lens.x, lens.y - origin, isHome && heroSeen ? lens.r : 0);
+      gl.uniform3f(L.uRod, rod.x, isWipe && heroSeen ? rod.w : 0, heroH - origin);
       gl.uniform4fv(L.uPane, panes); gl.uniform1i(L.uPanes, n);
       gl.uniform1f(L.uBreak, heroSeen ? sheet.t : 0); gl.uniform1f(L.uGate, isGate ? 1 : 0); gl.uniform1f(L.uFogged, isFog && heroSeen ? 1 : 0);
-      gl.uniform1f(L.uFlood, pond.on ? 1 : 0); gl.uniform1f(L.uEnd, heroH - top); gl.uniform2f(L.uHit, sheet.hit[0], sheet.hit[1]);
+      gl.uniform1f(L.uFlood, pond.on ? 1 : 0); gl.uniform1f(L.uEnd, heroH - origin); gl.uniform2f(L.uHit, sheet.hit[0], sheet.hit[1]);
     }
     gl.useProgram(prog); set(U); gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (breaker && sheet.t > 0 && heroSeen) {
@@ -947,17 +982,19 @@ void main(){
       ["uRoads", "uWater", "uVeg", "uClaim", "uTruth", "uCity", "uFog"].forEach(function (n) { gl.uniform1i(V[n], tex[n].unit); });
       gl.bindVertexArray(sheet.array); gl.drawArrays(gl.TRIANGLES, 0, sheet.count); gl.bindVertexArray(screenArray); gl.useProgram(prog);
     }
+    if (OVER) canvas.style.transform = "translateY(" + origin + "px)";
     if (grip && isHome) grip.style.transform = "translate(" + (lens.x - lens.r) + "px," + (lens.y - lens.r) + "px)";
 
     if (seam && isWipe) seam.style.transform = "translateX(" + rod.x + "px)";
 
-    // step the resolution down once or twice on a slow GPU
-    if ((moving || now < awake) && dt > 5) { frames++; if (dt > 34) slow++; }
-    if (frames >= 40) {
-      if (slow > 24) {
-        if (quality > 1.25) { quality = 1; resize(); }
+    // on a slow GPU, first fewer pixels, then no water, then fewer still. Pages after this one start there
+    if ((moving || now < awake) && dt > 5) { frames++; if (dt > (quality > 1.05 ? 22 : 34)) slow++; }
+    if (frames >= 30) {
+      if (slow > 18) {
+        if (quality > 1.05) { quality = quality > 1.3 ? 1.2 : 1; refit = true; }
         else if (pond.on) { pond.on = false; pond.dropped = true; }   // no water is better than a slow page
-        else if (quality > .8) { quality = .75; resize(); }
+        else if (quality > .8) { quality = .75; refit = true; }
+        remember();
       }
       frames = slow = 0;
     }
