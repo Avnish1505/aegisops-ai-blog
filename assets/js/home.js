@@ -41,12 +41,22 @@
       return '<label><input type="radio" name="fault" value="' + o[0] + '"' + (i === 1 ? " checked" : "") + "><span>" + esc(o[1]) + "</span></label>";
     }).join("") + '</fieldset><div class="out"><div id="change"></div><div aria-live="polite" id="verdict"></div><ul class="checks" id="checks"></ul></div>';
 
+    // a blocked plan cracks: rays from one corner, then the rings between them
+    function crack() {
+      var x = 100 * (.72 + Math.random() * .16), y = 100 * (.2 + Math.random() * .25), rays = "", rings = "", R = [], n = 11, i, k;
+      for (i = 0; i < n; i++) { var a = (i + Math.random() * .7) / n * 6.283; R.push([.16, .38, .8, 1.7].map(function (d) { var q = d * (.8 + Math.random() * .4), j = a + (Math.random() - .5) * .22; return [x + Math.cos(j) * q * 60, y + Math.sin(j) * q * 110]; })); }
+      R.forEach(function (r, i) {
+        rays += "M" + x + " " + y + r.map(function (p) { return "L" + p.join(" "); }).join("");
+        for (k = 0; k < 3; k++) if (Math.random() < .72) rings += "M" + r[k].join(" ") + "L" + R[(i + 1) % n][k].join(" ");
+      });
+      return '<svg class="crack" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" vector-effect="non-scaling-stroke" d="' + rays + '"/><path pathLength="1" vector-effect="non-scaling-stroke" d="' + rings + '"/></svg>';
+    }
     function show(key) {
       var f = plan.faults.filter(function (x) { return x.k === key; })[0], bad = {};
       if (f) f.bad.forEach(function (b) { bad[b[0]] = b; });
       var n = Object.keys(bad).length, t = FAULTS[key];
       document.getElementById("change").innerHTML = f
-        ? '<div class="change"><div><small>The solver’s plan</small><b>' + esc(t[1]) + "</b></div><div><small>After the fault</small><b>" + esc(t[2]) + "</b></div></div>"
+        ? '<div class="change"><div><small>The solver’s plan</small><b>' + esc(t[1]) + "</b></div><div><small>After the fault</small><b>" + esc(t[2]) + "</b>" + (f.v === "blocked" ? crack() : "") + "</div></div>"
         : '<div class="change is-clean"><div><small>The solver’s plan</small><b>37 assignments, untouched</b></div></div>';
       var blocked = f && f.v === "blocked", warn = f && f.bad[0][1] === "warning";
       var word = blocked ? "Blocked" : warn ? "Flagged" : f ? "Shown to the operator" : "Passed";

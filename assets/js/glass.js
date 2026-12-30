@@ -14,7 +14,8 @@
   var BASE = canvas.dataset.base;
   var hero = document.querySelector("[data-hero]");
   var kind = hero ? hero.dataset.hero : "";
-  var isHome = kind === "home", isWipe = kind === "wipe";
+  var isHome = kind === "home", isWipe = kind === "wipe", isGate = kind === "gate", isFog = kind === "fog";
+  var isScene = isHome || isWipe || isGate || isFog;   // headers with drawings that scroll with the page
   var seam = document.getElementById("seam");
   var grip = document.getElementById("grip");
   var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -74,6 +75,11 @@ uniform vec2 uCam;          // map position at the top-left of the screen
 uniform float uZoom;        // map units per css px
 uniform float uTime, uLayerY, uLayerH;
 uniform vec3 uLens;         // x, y, radius in css px
+uniform float uBreak;       // seconds since the sheet broke, 0 while it is whole (gate)
+uniform float uGate;        // 1 on the gate page
+uniform float uFogged;      // 1 for the fogged window
+uniform float uEnd;         // bottom of the header on screen
+uniform sampler2D uFog;     // where the window has been wiped
 uniform vec3 uRod;          // seam x, half width, bottom edge; half width 0 for none
 uniform vec4 uPane[8];      // centre x,y and half size
 uniform int uPanes;
@@ -121,7 +127,8 @@ vec3 inside(vec2 p){
 }
 // two worlds side by side: the drawing in uTruth left of the seam, the city right of it
 vec3 world(vec2 p,float lod){
-  if(uRod.y>0.&&p.x<uRod.x&&p.y<uRod.z){vec4 l=layer(uTruth,p,lod);return l.rgb/max(l.a,.001);}
+  if(uBreak>0.&&p.y<uEnd)return inside(p);
+  if((uFogged>0.&&p.y<uEnd)||(uRod.y>0.&&p.x<uRod.x&&p.y<uRod.z)){vec4 l=layer(uTruth,p,lod);return l.rgb/max(l.a,.001);}
   return outside(p,lod);
 }
 // a solid glass rod: like any cylinder lens it shows what is behind it the other way round
@@ -134,6 +141,52 @@ vec3 rod(vec2 p){
   c*=1.-.45*smoothstep(.80,1.,abs(t));
   c+=vec3(1)*(.90*exp(-pow((t+.52)*8.5,2.))+.30*exp(-pow((t+.20)*18.,2.)));
   c+=vec3(.72,1.,.94)*.50*exp(-pow((t-.74)*9.,2.));
+  return c;
+}
+// one lane of raindrops running down a window. Returns the drop's lens offset, its presence and its cleared trail
+vec4 runner(vec2 P,float w,float seed){
+  float col=floor(P.x/w+seed),h=hash(vec2(col,seed*17.+3.)),cyc=uTime/(5.+7.*h)+h*7.,n=floor(cyc),u=fract(cyc);
+  float k=hash(vec2(col+n*3.7,seed+11.)),r=6.+8.*k;
+  u+=.035*sin(u*25.)*(1.-u);
+  float y=-40.+u*(uLayerH+140.),x0=(col-seed+.5+(k-.5)*.45)*w;
+  vec2 d=P-vec2(x0+sin(y*.016+k*9.)*7.,y);d.y*=d.y<0.?.62:1.;
+  if(length(d)<r)return vec4(d/r,1.,0.);
+  float dy=y-P.y,x=x0+sin(P.y*.016+k*9.)*7.;
+  if(dy>0.&&dy<340.){
+    float left=1.-dy/340.;
+    vec2 b=vec2(P.x-x,mod(P.y,27.)-13.5);float br=r*.42*left*(.5+hash(vec2(floor(P.y/27.),col)));
+    if(br>1.4&&length(b)<br)return vec4(b/br,1.,0.);
+    return vec4(0.,0.,0.,left*smoothstep(r*.85,r*.5,abs(P.x-x)));
+  }
+  return vec4(0);
+}
+vec4 beads(vec2 P,float s,float dry){
+  vec2 g=floor(P/s),f=P-g*s;float a=hash(g),b=hash(g+41.),k=hash(g+83.);
+  float r=s*(.04+.20*k*k)*smoothstep(-.3,.5,sin(uTime*.25+a*6.3))*step(.58,hash(g+7.))*(1.-dry);
+  vec2 d=(f-s*(.28+.44*vec2(a,b)))*vec2(1.,.86);
+  return r>1.7&&length(d)<r?vec4(d/r,1.,0.):vec4(0);
+}
+// August's grid behind a misted window. Each raindrop is a lens, and shows the city of today
+vec3 window(vec2 p){
+  vec2 P=p+vec2(0.,uLayerY);
+  float wiped=textureLod(uFog,vec2(P.x/uRes.x,P.y/uLayerH),0.).r;
+  vec4 a=runner(P,92.,.31),b=runner(P,151.,.77),d=a.z>0.?a:b;
+  float open=max(wiped,max(a.w,b.w));
+  float dry=smoothstep(.05,.4,open);
+  if(d.z<.5)d=beads(P+13.,74.,dry);
+  if(d.z<.5)d=beads(P+31.,43.,dry);
+  if(d.z<.5)d=beads(P,19.,dry);
+  float o=smoothstep(.22,.66,open);
+  vec3 mist=mix(world(p,5.4),vec3(.985,.99,.95),.50+.16*noise(P*.010));
+  vec3 c=mix(mist,world(p,0.),o);
+  c*=1.-.16*o*(1.-o)*4.;                    // water gathers along the edge of a wiped streak
+  if(d.z>.5){
+    float l=length(d.xy);
+    vec3 k=outside(p-d.xy*110.+vec2(180.,0.),.8);
+    k=mix(k*1.35+.04,vec3(.03,.17,.20),smoothstep(.62,1.,l)*.62);
+    k+=vec3(1)*(smoothstep(.30,.08,length(d.xy-vec2(-.34,-.40)))*.9+smoothstep(.5,.95,dot(d.xy,vec2(.45,.85)))*.35);
+    c=mix(c,k,1.-smoothstep(.84,1.,l));
+  }
   return c;
 }
 float box(vec2 p,vec2 b,float r){vec2 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
@@ -183,11 +236,15 @@ void main(){
       float side=abs(p.x-uRod.x);
       if(uRod.y>0.&&side<uRod.y&&p.y<uRod.z)c=rod(p);
       else{
-        c=world(p,0.);
+        c=uFogged>0.&&p.y<uEnd?window(p):world(p,0.);
         if(uRod.y>0.&&p.y<uRod.z){
           c*=1.-.42*exp(-(side-uRod.y)/(p.x>uRod.x?26.:9.));
           c+=vec3(.55,.95,.88)*(p.x>uRod.x?.55:0.)*exp(-pow((side-uRod.y*1.7)/7.,2.));
         }
+      }
+      if(uGate>0.&&uBreak<=0.&&p.y<uEnd){ // the unbroken sheet: two bands of reflected sky
+        float k=(p.x*.86+(p.y+uLayerY)*.5)/uRes.x;
+        c+=vec3(.75,.95,.95)*(.13*smoothstep(.0,.004,k-.50)*smoothstep(.0,.004,.61-k)+.09*smoothstep(.0,.004,k-.635)*smoothstep(.0,.004,.665-k));
       }
       if(hit>=0)c*=1.-.34*exp(-max(box(bp-vec2(5.,12.),bx.zw,rad),0.)/20.);
     }
@@ -201,24 +258,64 @@ void main(){
   o=vec4(c+(hash(gl_FragCoord.xy)-.5)/200.,1.);
 }`;
 
+  /* The gate page's sheet of glass, once broken: every shard is a piece of what was on the sheet. */
+  var SHARD_VERT = `#version 300 es
+in vec2 a;       // corner, in header pixels
+in vec4 b;       // shard centre, seed, seconds before it lets go
+in float e;      // distance to the shard's edge
+uniform vec2 uRes,uHit;uniform float uBreak,uLayerY;
+out vec2 vAt,vNow;out vec3 vN;out float vEdge,vSeed,vFar;
+float h(float n){return fract(sin(n*91.7)*4373.1);}
+void main(){
+  float t=max(uBreak-b.w,0.),s=b.z;
+  vec2 dir=normalize(b.xy-uHit+vec2(.01));
+  vec3 mv=vec3(dir*(60.+260.*h(s+1.))*t,(120.+620.*h(s+2.))*t);
+  mv.y+=-150.*h(s+3.)*t+950.*t*t;
+  vec3 ax=normalize(vec3(h(s+4.)-.5,h(s+5.)-.5,(h(s+6.)-.5)*.6)+1e-3);
+  float an=t*(1.2+5.*h(s+7.)),co=cos(an),si=sin(an);
+  vec3 l=vec3(a-b.xy,0.),k=vec3(0.,0.,1.);
+  vec3 q=l*co+cross(ax,l)*si+ax*dot(ax,l)*(1.-co);
+  vN=k*co+cross(ax,k)*si+ax*dot(ax,k)*(1.-co);
+  vec3 w=vec3(b.xy,0.)+mv+q;w.z=min(w.z,1100.);
+  vec2 mid=vec2(uRes.x*.5,uLayerY+uRes.y*.45),at=(w.xy-mid)*1500./(1500.-w.z)+mid-vec2(0.,uLayerY);
+  vAt=a-vec2(0.,uLayerY);vNow=at;vEdge=e;vSeed=s;vFar=distance(b.xy,uHit);
+  gl_Position=vec4(at.x/uRes.x*2.-1.,1.-at.y/uRes.y*2.,0.,1.);
+}`;
+  var SHARD_FRAG = FRAG.slice(0, FRAG.indexOf("void main(){")).replace("out vec4 o;", "in vec2 vAt,vNow;in vec3 vN;in float vEdge,vSeed,vFar;out vec4 o;") + `void main(){
+  if(vNow.y>uEnd+400.)discard;
+  for(int i=0;i<8;i++){if(i>=uPanes)break;if(box(vNow-uPane[i].xy,uPane[i].zw,min(26.,uPane[i].w))<0.)discard;}
+  float hit=step(vFar/5200.,uBreak);        // the crack runs outward before anything falls
+  vec2 r=(vN.xy*42.+(vec2(hash(vec2(vSeed,1.)),hash(vec2(vSeed,2.)))-.5)*16.)*hit,ab=r*.12+vN.xy*3.;
+  vec3 c=vec3(outside(vAt+r-ab,0.).r,outside(vAt+r,0.).g,outside(vAt+r+ab,0.).b);
+  float in1=1.-smoothstep(.6,2.4,vEdge),in2=1.-smoothstep(0.,13.,vEdge);
+  c=mix(c,c*vec3(.58,1.,.90)+vec3(.0,.07,.06),in2*.6*hit);
+  c=mix(c,vec3(.84,1.,.97),in1*.85*hit);
+  float s=abs(dot(normalize(vN),normalize(vec3(-.42,-.60,.68))));
+  c+=vec3(1)*pow(s,26.)*.95*(1.-step(.9999,vN.z));
+  c+=vec3(.9,1.,1.)*hit*.30*exp(-vFar/90.);
+  o=vec4(c,1.);
+}`;
+
   function shader(type, src) {
     var s = gl.createShader(type);
     gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
     return s;
   }
-  function program(frag) {
+  function program(frag, vert) {
     var g = gl.createProgram();
-    gl.attachShader(g, shader(gl.VERTEX_SHADER, VERT)); gl.attachShader(g, shader(gl.FRAGMENT_SHADER, frag));
-    gl.bindAttribLocation(g, 0, "a"); gl.linkProgram(g);
+    gl.attachShader(g, shader(gl.VERTEX_SHADER, vert || VERT)); gl.attachShader(g, shader(gl.FRAGMENT_SHADER, frag));
+    gl.bindAttribLocation(g, 0, "a"); gl.bindAttribLocation(g, 1, "b"); gl.bindAttribLocation(g, 2, "e"); gl.linkProgram(g);
     if (!gl.getProgramParameter(g, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(g));
     return g;
   }
-  var prog, painter, U = {};
-  try { prog = program(FRAG); painter = program(CITY); } catch (e) { console.error(e); root.classList.add("no-gl"); return; }
+  var prog, painter, breaker = null, U = {}, V = {};
+  try { prog = program(FRAG); painter = program(CITY); if (isGate) breaker = program(SHARD_FRAG, SHARD_VERT); } catch (e) { console.error(e); root.classList.add("no-gl"); return; }
   gl.useProgram(prog);
-  ["uRes", "uScale", "uCam", "uZoom", "uTime", "uLayerY", "uLayerH", "uLens", "uRod", "uPane", "uPanes",
-    "uCity", "uBase", "uRoads", "uWater", "uVeg", "uClaim", "uTruth"].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
+  var NAMES = ["uBreak", "uGate", "uFogged", "uEnd", "uFog", "uHit", "uRes", "uScale", "uCam", "uZoom", "uTime", "uLayerY", "uLayerH", "uLens", "uRod", "uPane", "uPanes",
+    "uCity", "uBase", "uRoads", "uWater", "uVeg", "uClaim", "uTruth"];
+  NAMES.forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); if (breaker) V[n] = gl.getUniformLocation(breaker, n); });
+  var screenArray = gl.createVertexArray(); gl.bindVertexArray(screenArray);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
@@ -243,7 +340,7 @@ void main(){
   makeTexture("uRoads", 0, gl.MIRRORED_REPEAT); makeTexture("uWater", 1, gl.MIRRORED_REPEAT);
   makeTexture("uVeg", 2, gl.MIRRORED_REPEAT);
   makeTexture("uClaim", 3, gl.CLAMP_TO_EDGE); makeTexture("uTruth", 4, gl.CLAMP_TO_EDGE);
-  makeTexture("uCity", 5, gl.MIRRORED_REPEAT);
+  makeTexture("uCity", 5, gl.MIRRORED_REPEAT); makeTexture("uFog", 6, gl.CLAMP_TO_EDGE);
 
   var citySize = Math.min(fine ? 4096 : 2048, gl.getParameter(gl.MAX_TEXTURE_SIZE));
   function paintCity() {
@@ -284,14 +381,14 @@ void main(){
     canvas.width = Math.round(W * quality); canvas.height = Math.round(H * quality);
     gl.viewport(0, 0, canvas.width, canvas.height);
     // pixels per map width: wide enough for the route, never less than the screen needs
-    px = isHome || isWipe ? Math.max(W * 1.72, H * 1.75, 1150) : Math.max(W * 1.35, 1500);
+    px = isScene ? Math.max(W * 1.72, H * 1.75, 1150) : Math.max(W * 1.35, 1500);
     view.zoom = 1 / px;
     if (isHome) {
       // the marked route runs from x .462 to .800; keep it in the open part above the sentence
       var small = W < 760;
       view.x = (small ? .636 : .615) - (small ? .5 : .56) * W / px;
       view.y = .549 - (small ? .24 : .37) * heroH / px;
-    } else if (isWipe) {
+    } else if (isScene) {
       // the busiest part of the plan, from Charbagh to Hazratganj, sits right of the seam
       view.x = .43 - .72 * W / px; view.y = .575 - .40 * heroH / px;
     } else {
@@ -303,8 +400,8 @@ void main(){
     var y = scrollY, first = Math.min(y, heroH), rest = Math.max(0, y - heroH);
     var room = Math.max(0, .97 - view.y - (heroH + H) / px) * px;
     var left = Math.max(1, docH - heroH - H);
-    var drift = isHome || isWipe ? Math.min(.22, room / left) : 0;
-    return [view.x + (isWipe ? .22 * Math.min(1, rest / left) : 0), view.y + (first * (isHome || isWipe ? 1 : .35) + rest * drift) / px];
+    var drift = isScene ? Math.min(.22, room / left) : 0;
+    return [view.x + (isScene && !isHome ? .22 * Math.min(1, rest / left) : 0), view.y + (first * (isScene ? 1 : .35) + rest * drift) / px];
   }
 
   /* ---------- the two drawings under and over the glass ---------- */
@@ -382,6 +479,51 @@ void main(){
     paint(true); upload("uTruth", cv, true);
   }
 
+  var FAMILY = '"Anek", system-ui, sans-serif';
+  function dot(c, x, y, r, fill, line) {
+    c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = fill; c.fill(); c.lineWidth = 2; c.strokeStyle = line; c.stroke();
+  }
+  function pill(c, text, x, y, fill, ink, right) {
+    var small = W < 760;
+    c.font = "700 " + (small ? 15 : 19) + "px " + FAMILY; c.textAlign = "left";
+    var w = c.measureText(text).width + (small ? 22 : 28), h = small ? 32 : 40; if (right) x -= w;
+    c.beginPath(); c.roundRect(x, y, w, h, h / 2); c.fillStyle = fill; c.fill();
+    c.fillStyle = ink; c.fillText(text, x + (small ? 11 : 14), y + h * .67);
+  }
+  function lines(c, text, left, base, size, colour, halo) {
+    c.textAlign = "left"; c.font = "700 " + size + "px " + FAMILY; c.fillStyle = colour;
+    if ("letterSpacing" in c) c.letterSpacing = (-size * .035) + "px";
+    if (halo) { c.shadowColor = "rgba(3,30,37,.6)"; c.shadowBlur = halo; }
+    text.forEach(function (t, i) { c.fillText(t, left, base + size * .90 * i); });
+    c.shadowBlur = 0; c.shadowColor = "transparent"; if ("letterSpacing" in c) c.letterSpacing = "0px";
+  }
+  function planRoutes(c, dark) {
+    var X = function (u) { return (u - view.x) * px; }, Y = function (v) { return (v - view.y) * px; };
+    plan.asg.forEach(function (a) {
+      c.beginPath(); a.p.forEach(function (q, i) { c[i ? "lineTo" : "moveTo"](X(q[0]), Y(q[1])); });
+      c.strokeStyle = dark ? "#fff" : "rgba(4,38,46,.55)"; c.lineWidth = 7; c.stroke(); c.strokeStyle = dark ? "#0E6974" : "#fff"; c.lineWidth = 3; c.stroke();
+    });
+    plan.inc.forEach(function (i) { dot(c, X(i.at[0]), Y(i.at[1]), i.sev === "critical" ? 8 : 5.5, dark ? "#D1123F" : "#fff", dark ? "#fff" : "#04262E"); });
+  }
+  // a scenario from the August generator on its 0-100 grid, allocated by the August greedy engine
+  function augustGrid(c, ox, oy, u) {
+    c.fillStyle = "#FFE24D"; c.fillRect(0, 0, W, heroH);
+    var gx = function (v) { return ox + v * u; }, gy = function (v) { return oy + v * u; };
+    for (var g = 0; g <= 200; g += 10) {
+      c.strokeStyle = "rgba(6,43,49," + (g % 50 ? .20 : .50) + ")"; c.lineWidth = g % 50 ? 1 : 1.5;
+      c.beginPath(); c.moveTo(gx(g), 0); c.lineTo(gx(g), heroH); c.moveTo(0, gy(g)); c.lineTo(W, gy(g)); c.stroke();
+    }
+    c.font = "600 14px " + FAMILY; c.fillStyle = "#062B31"; c.textAlign = "left";
+    for (g = 0; g <= 100; g += 10) if (g) c.fillText(g, gx(g) + 5, oy - 6);
+    august.asg.forEach(function (a) {
+      var i = august.inc[a[0]], r = august.units[a[1]];
+      c.beginPath(); c.moveTo(gx(r[0]), gy(r[1])); c.lineTo(gx(i[0]), gy(i[1]));
+      c.strokeStyle = "#062B31"; c.lineWidth = 2.5; c.stroke();
+    });
+    august.units.forEach(function (r) { c.fillStyle = "#062B31"; c.fillRect(gx(r[0]) - 6, gy(r[1]) - 6, 12, 12); });
+    august.inc.forEach(function (i) { dot(c, gx(i[0]), gy(i[1]), 9, "#FFE24D", "#062B31"); dot(c, gx(i[0]), gy(i[1]), 3, "#062B31", "#062B31"); });
+  }
+
   /* The "What changed" header. Right of the seam, the September plan on the map. Left of it, a
      scenario from the August generator on its 0-100 grid, allocated by the August greedy engine. */
   function drawWipe() {
@@ -392,30 +534,12 @@ void main(){
     var slot = document.getElementById("title-slot").getBoundingClientRect();
     var size = parseFloat(getComputedStyle(document.getElementById("title-slot")).fontSize);
     var left = slot.left, base = slot.top + scrollY + size * .80;
-    function title(colour, halo) {
-      c.textAlign = "left"; c.font = "700 " + size + "px " + family; c.fillStyle = colour;
-      if ("letterSpacing" in c) c.letterSpacing = (-size * .035) + "px";
-      if (halo) { c.shadowColor = "rgba(3,30,37,.6)"; c.shadowBlur = size * .22 * s; }
-      c.fillText("What changed", left, base); c.fillText("after Phase 3", left, base + size * .90);
-      c.shadowBlur = 0; c.shadowColor = "transparent"; if ("letterSpacing" in c) c.letterSpacing = "0px";
-    }
-    function dot(x, y, r, fill, line) {
-      c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = fill; c.fill(); c.lineWidth = 2; c.strokeStyle = line; c.stroke();
-    }
-    function tag(text, x, y, fill, ink, right) {
-      c.font = "700 " + (small ? 15 : 19) + "px " + family; c.textAlign = "left";
-      var w = c.measureText(text).width + (small ? 22 : 28), h = small ? 32 : 40; if (right) x -= w;
-      c.beginPath(); c.roundRect(x, y, w, h, h / 2); c.fillStyle = fill; c.fill();
-      c.fillStyle = ink; c.fillText(text, x + (small ? 11 : 14), y + h * .67);
-    }
+    var title = function (colour, halo) { lines(c, ["What changed", "after Phase 3"], left, base, size, colour, halo ? size * .22 * s : 0); };
+    var tag = function (text, x, y, fill, ink, right) { pill(c, text, x, y, fill, ink, right); };
     // now
     c.setTransform(s, 0, 0, s, 0, 0); c.lineJoin = c.lineCap = "round";
+    planRoutes(c);
     var X = function (u) { return (u - view.x) * px; }, Y = function (v) { return (v - view.y) * px; };
-    plan.asg.forEach(function (a) {
-      c.beginPath(); a.p.forEach(function (q, i) { c[i ? "lineTo" : "moveTo"](X(q[0]), Y(q[1])); });
-      c.strokeStyle = "rgba(4,38,46,.55)"; c.lineWidth = 7; c.stroke(); c.strokeStyle = "#fff"; c.lineWidth = 3; c.stroke();
-    });
-    plan.inc.forEach(function (i) { dot(X(i.at[0]), Y(i.at[1]), i.sev === "critical" ? 8 : 5.5, "#fff", "#04262E"); });
     if (!small) PLACES.forEach(function (q) {
       var x = X(q[1]), y = Y(q[2]) + (q[3] || 0); if (y > base - size || y < 84) return;
       c.font = "600 15px " + family; c.textAlign = "center"; c.lineWidth = 4; c.strokeStyle = "rgba(4,38,46,.7)";
@@ -425,22 +549,8 @@ void main(){
     tag(small ? "Now" : "Now: real places, road routes", W - (small ? 18 : left), small ? 74 : 86, "#fff", "#062B31", true);
     upload("uClaim", cv, true);
     // August
-    c.setTransform(s, 0, 0, s, 0, 0); c.fillStyle = "#FFE24D"; c.fillRect(0, 0, W, heroH);
-    var u = Math.max(W * (small ? 1.05 : .66), heroH * .92) / 100, ox = left, oy = small ? 138 : 164;
-    var gx = function (v) { return ox + v * u; }, gy = function (v) { return oy + v * u; };
-    for (var g = 0; g <= 200; g += 10) {
-      c.strokeStyle = "rgba(6,43,49," + (g % 50 ? .20 : .50) + ")"; c.lineWidth = g % 50 ? 1 : 1.5;
-      c.beginPath(); c.moveTo(gx(g), 0); c.lineTo(gx(g), heroH); c.moveTo(0, gy(g)); c.lineTo(W, gy(g)); c.stroke();
-    }
-    c.font = "600 14px " + family; c.fillStyle = "#062B31"; c.textAlign = "left";
-    for (g = 0; g <= 100; g += 10) if (g) c.fillText(g, gx(g) + 5, oy - 6);
-    august.asg.forEach(function (a) {
-      var i = august.inc[a[0]], r = august.units[a[1]];
-      c.beginPath(); c.moveTo(gx(r[0]), gy(r[1])); c.lineTo(gx(i[0]), gy(i[1]));
-      c.strokeStyle = "#062B31"; c.lineWidth = 2.5; c.stroke();
-    });
-    august.units.forEach(function (r) { c.fillStyle = "#062B31"; c.fillRect(gx(r[0]) - 6, gy(r[1]) - 6, 12, 12); });
-    august.inc.forEach(function (i) { dot(gx(i[0]), gy(i[1]), 9, "#FFE24D", "#062B31"); dot(gx(i[0]), gy(i[1]), 3, "#062B31", "#062B31"); });
+    c.setTransform(s, 0, 0, s, 0, 0);
+    augustGrid(c, left, small ? 138 : 164, Math.max(W * (small ? 1.05 : .66), heroH * .92) / 100);
     // keep the title clear of the lines behind it
     var fade = c.createLinearGradient(0, base - size * 1.15, 0, base - size * .72);
     fade.addColorStop(0, "rgba(255,226,77,0)"); fade.addColorStop(1, "rgba(255,226,77,.93)");
@@ -448,6 +558,146 @@ void main(){
     title("#062B31");
     tag(small ? "August" : "August: random points, straight lines", left, small ? 74 : 86, "#062B31", "#fff");
     upload("uTruth", cv, true);
+  }
+
+  /* The gate: on the sheet, what the old gate let through. Behind it, what replaced it. */
+  var IMPACT = [.74, .36];
+  function drawGate() {
+    if (!isGate || !plan) return;
+    var s = Math.min(quality, 2), small = W < 760, slotEl = document.getElementById("title-slot");
+    var cv = document.createElement("canvas"); cv.width = Math.round(W * s); cv.height = Math.round(heroH * s);
+    var c = cv.getContext("2d"), slot = slotEl.getBoundingClientRect(), size = parseFloat(getComputedStyle(slotEl).fontSize);
+    var left = slot.left, base = slot.top + scrollY + size * .80, y = base - size * (small ? 2 : 1.55);
+    c.setTransform(s, 0, 0, s, 0, 0); c.lineJoin = c.lineCap = "round";
+    lines(c, ["The gate that", "trusted the model"], left, base, size, "#fff", size * .24 * s);
+    pill(c, small ? "The plan: 4 minutes" : "The plan: ambulance, 4 minutes away", left, y, "#FFE24D", "#062B31");
+    // one old chip, so it is plain that this is glass
+    var x0 = W * IMPACT[0], y0 = heroH * IMPACT[1], k;
+    c.strokeStyle = "rgba(255,255,255,.9)"; c.lineWidth = 1.4; c.shadowColor = "rgba(3,30,37,.8)"; c.shadowBlur = 5 * s;
+    for (k = 0; k < 11; k++) {
+      var an = k * .571 + Math.sin(k * 7) * .22, len = 26 + 46 * Math.abs(Math.sin(k * 3.1));
+      c.beginPath(); c.moveTo(x0, y0);
+      c.lineTo(x0 + Math.cos(an) * len * .5, y0 + Math.sin(an) * len * .5);
+      c.lineTo(x0 + Math.cos(an + .12) * len, y0 + Math.sin(an + .12) * len); c.stroke();
+    }
+    c.shadowBlur = 0; c.shadowColor = "transparent"; dot(c, x0, y0, 4, "#fff", "rgba(255,255,255,.5)");
+    upload("uClaim", cv, true);
+    c.setTransform(s, 0, 0, s, 0, 0); c.clearRect(0, 0, W, heroH);
+    planRoutes(c, true);
+    var veil = c.createLinearGradient(0, base - size * 1.5, 0, base - size * .7);
+    veil.addColorStop(0, "rgba(246,251,249,0)"); veil.addColorStop(1, "rgba(246,251,249,.88)");
+    c.fillStyle = veil; c.fillRect(0, base - size * 1.5, W, heroH);
+    lines(c, ["A verifier that", "believes nothing"], left, base, size, "#062B31");
+    pill(c, small ? "The geometry: 20 minutes" : "The geometry: 20 minutes away", left, y, "#C8143C", "#fff");
+    upload("uTruth", cv, true);
+    sheet.clear = y - 12;
+    cutShards();
+  }
+
+  var sheet = { t: 0, dir: 0, hit: [0, 0], count: 0, array: null, buffer: null, used: false, clear: 0 };
+  function random(seed) { return function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
+  // Voronoi cells around the point of impact: small splinters near it, long blades further out
+  function cutShards() {
+    if (!breaker) return;
+    var rnd = random(4211), hx = sheet.hit[0] || W * IMPACT[0], hy = sheet.hit[1] || heroH * IMPACT[1];
+    sheet.hit = [hx, hy];
+    var sites = [], far = Math.hypot(Math.max(hx, W - hx), Math.max(hy, heroH - hy)), radius = 14;
+    while (radius < far) {
+      var n = Math.min(17, 7 + Math.round(radius / 60)), turn = rnd() * 6.3;
+      for (var i = 0; i < n; i++) {
+        var a = turn + (i + rnd() * .75) / n * 6.283, q = radius * (.8 + rnd() * .45), x = hx + Math.cos(a) * q, y = hy + Math.sin(a) * q;
+        if (x > -40 && x < W + 40 && y > -40 && y < heroH + 40) sites.push([x, y]);
+      }
+      radius *= 1.42;
+    }
+    var shards = sites.map(function (p, i) {
+      var poly = [[0, 0], [W, 0], [W, heroH], [0, heroH]];
+      for (var j = 0; j < sites.length && poly.length; j++) {
+        if (j === i) continue;
+        var o = sites[j], nx = o[0] - p[0], ny = o[1] - p[1], m = (o[0] * o[0] + o[1] * o[1] - p[0] * p[0] - p[1] * p[1]) / 2, out = [];
+        for (var k = 0; k < poly.length; k++) {
+          var A = poly[k], B = poly[(k + 1) % poly.length], da = A[0] * nx + A[1] * ny - m, db = B[0] * nx + B[1] * ny - m;
+          if (da <= 0) out.push(A);
+          if (da * db < 0) { var f = da / (da - db); out.push([A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f]); }
+        }
+        poly = out;
+      }
+      if (poly.length < 3) return null;
+      var cx = 0, cy = 0; poly.forEach(function (v) { cx += v[0] / poly.length; cy += v[1] / poly.length; });
+      var inner = 1e9, rim = false, low = 0;
+      poly.forEach(function (v, k) {
+        var w = poly[(k + 1) % poly.length], L = Math.hypot(w[0] - v[0], w[1] - v[1]) || 1;
+        inner = Math.min(inner, Math.abs((w[0] - v[0]) * (v[1] - cy) - (v[0] - cx) * (w[1] - v[1])) / L);
+        low = Math.max(low, v[1]);
+        if (v[0] < 1 || v[0] > W - 1 || v[1] < 1) rim = true;
+      });
+      var seed = rnd() * 97 + 1;
+      // some blades stay in the frame, as they do
+      return { poly: poly, c: [cx, cy], inner: inner, seed: seed, wait: rim && low < sheet.clear && rnd() < .6 ? 1e6 : .16 + Math.hypot(cx - hx, cy - hy) / 2300 + rnd() * .22 };
+    }).filter(Boolean).sort(function (a, b) { return b.wait - a.wait; });
+    var data = [];
+    shards.forEach(function (g) {
+      g.poly.forEach(function (v, k) {
+        var w = g.poly[(k + 1) % g.poly.length];
+        [[g.c[0], g.c[1], g.inner], [v[0], v[1], 0], [w[0], w[1], 0]].forEach(function (t) { data.push(t[0], t[1], g.c[0], g.c[1], g.seed, g.wait, t[2]); });
+      });
+    });
+    if (!sheet.array) { sheet.array = gl.createVertexArray(); sheet.buffer = gl.createBuffer(); }
+    gl.bindVertexArray(sheet.array); gl.bindBuffer(gl.ARRAY_BUFFER, sheet.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+    [[0, 2, 0], [1, 4, 8], [2, 1, 24]].forEach(function (d) { gl.enableVertexAttribArray(d[0]); gl.vertexAttribPointer(d[0], d[1], gl.FLOAT, false, 28, d[2]); });
+    gl.bindVertexArray(screenArray); sheet.count = data.length / 7;
+  }
+  var smash = document.getElementById("smash");
+  function breakSheet(x, y) {
+    if (sheet.t > 0) return;
+    sheet.hit = x === undefined ? [0, 0] : [x, y];
+    cutShards(); sheet.used = true; sheet.dir = 1; sheet.t = still ? 9 : .001; if (smash) smash.textContent = "Put it back"; wake();
+  }
+  function mendSheet() { sheet.t = Math.min(sheet.t, 1.7); sheet.dir = -1; if (still) sheet.t = 0; if (smash) smash.textContent = "Break the glass"; wake(); }
+  if (isGate) {
+    if (smash) smash.addEventListener("click", function () { if (sheet.dir > 0) mendSheet(); else breakSheet(); });
+    hero.addEventListener("click", function (e) {
+      if (!e.target.closest("[data-glass], a, button")) { if (sheet.dir > 0) mendSheet(); else breakSheet(e.clientX, e.clientY + scrollY); }
+    });
+  }
+
+  /* The archived post: August's grid behind a misted monsoon window that can be wiped. */
+  function drawFog() {
+    if (!isFog || !august) return;
+    var s = Math.min(quality, 2), cv = document.createElement("canvas"); cv.width = Math.round(W * s); cv.height = Math.round(heroH * s);
+    var c = cv.getContext("2d"); c.setTransform(s, 0, 0, s, 0, 0); c.lineJoin = c.lineCap = "round";
+    augustGrid(c, W * .035, W < 760 ? 96 : 104, Math.max(W * .92, heroH) / 100);
+    upload("uTruth", cv, true);
+    mist.c.width = Math.max(8, Math.round(W / 5)); mist.c.height = Math.max(8, Math.round(heroH / 5));
+    mist.g.fillStyle = "#000"; mist.g.fillRect(0, 0, mist.c.width, mist.c.height); mist.dirty = true;
+    if (!mist.shown) { mist.shown = true; mist.auto = still ? 1 : 0; if (still) for (var i = 0; i <= 40; i++) handStroke(i / 40); }
+  }
+  var mist = { c: document.createElement("canvas"), g: null, at: null, dirty: false, last: 0, auto: 1, shown: false };
+  mist.g = mist.c.getContext("2d");
+  function wipe(x, y) {
+    var g = mist.g, r = Math.max(26, Math.min(58, W * .042)) / 5;
+    g.strokeStyle = "#fff"; g.lineWidth = r * 2; g.lineCap = "round"; g.shadowColor = "#fff"; g.shadowBlur = r * .5;
+    g.beginPath(); g.moveTo((mist.at || [x, y])[0] / 5, (mist.at || [x, y])[1] / 5); g.lineTo(x / 5, y / 5 + .01); g.stroke();
+    g.shadowBlur = 0; mist.at = [x, y]; mist.dirty = true; wake();
+  }
+  // the first wipe happens by itself, as a hand would do it
+  function handStroke(k) {
+    var turn = k * 3, i = Math.floor(turn), f = turn - i, side = i % 2 ? 1 - f : f; f = .5 - .5 * Math.cos(side * Math.PI);
+    wipe(W * (.10 + .60 * f), heroH * (.17 + .115 * turn) + Math.sin(k * 21) * 8);
+    if (k >= 1) mist.at = null;
+  }
+  if (isFog) hero.addEventListener("pointermove", function (e) {
+    if (mist.auto < 1) return;
+    wipe(e.clientX, e.clientY + scrollY);
+  });
+  if (isFog) ["pointerleave", "pointercancel", "pointerup"].forEach(function (n) { hero.addEventListener(n, function () { mist.at = null; }); });
+  function breathe(now, dt) {
+    if (mist.auto < 1) { mist.auto = Math.min(1, mist.auto + dt / 2100); handStroke(mist.auto); }
+    if (!still && now - mist.last > 170) {      // it slowly mists over again
+      mist.last = now; mist.g.fillStyle = "rgba(0,0,0,.013)"; mist.g.fillRect(0, 0, mist.c.width, mist.c.height); mist.dirty = true;
+    }
+    if (mist.dirty) { upload("uFog", mist.c, false, true); mist.dirty = false; }
   }
 
   var rod = { x: 0, to: 0, w: 0, share: .5, held: false, open: false };
@@ -549,7 +799,7 @@ void main(){
       scrollTo({ top: glide.y, behavior: "instant" });
     }
     var top = scrollY, heroSeen = top < heroH;
-    var moving = Math.abs(lens.tx - lens.x) + Math.abs(lens.ty - lens.y) + Math.abs(rod.to - rod.x) > .3 || glide.on;
+    var moving = Math.abs(lens.tx - lens.x) + Math.abs(lens.ty - lens.y) + Math.abs(rod.to - rod.x) > .3 || glide.on || (sheet.dir > 0 ? sheet.t < 3 : sheet.t > 0);
     // between movements the water only needs about 30 frames a second
     if (now > awake && !moving && dt < 30) { ask(); return; }
     last = now;
@@ -559,18 +809,33 @@ void main(){
 
     rod.x += (rod.to - rod.x) * (still || rod.held ? 1 : 1 - Math.pow(.16, dt / 1000));
 
+    if (isGate) {
+      if (!sheet.used && !still && top > heroH * .14) breakSheet();   // scrolling past it breaks it too
+      if (sheet.dir > 0) sheet.t = Math.min(sheet.t + dt / 1000, 9);
+      else if (sheet.t > 0) { sheet.t = Math.max(0, sheet.t - dt / 1000 * 1.35); }
+    }
+    if (isFog && heroSeen) breathe(now, dt);
     var cam = camera(), panes = new Float32Array(32), n = 0;
     paneAt.forEach(function (r) {
       var y = r[1] - top;
       if (n < 8 && r[2] > 1 && y + r[3] > -60 && y - r[3] < H + 60) panes.set([r[0], y, r[2], r[3]], n++ * 4);
     });
-    gl.uniform2f(U.uRes, W, H); gl.uniform1f(U.uScale, quality);
-    gl.uniform2f(U.uCam, cam[0], cam[1]); gl.uniform1f(U.uZoom, view.zoom);
-    gl.uniform1f(U.uTime, clock); gl.uniform1f(U.uBase, Math.log2(citySize / px / quality) - .45); gl.uniform1f(U.uLayerY, top); gl.uniform1f(U.uLayerH, Math.max(1, heroH));
-    gl.uniform3f(U.uLens, lens.x, lens.y - top, isHome && heroSeen ? lens.r : 0);
-    gl.uniform3f(U.uRod, rod.x, isWipe && heroSeen ? rod.w : 0, heroH - top);
-    gl.uniform4fv(U.uPane, panes); gl.uniform1i(U.uPanes, n);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    function set(L) {
+      gl.uniform2f(L.uRes, W, H); gl.uniform1f(L.uScale, quality);
+      gl.uniform2f(L.uCam, cam[0], cam[1]); gl.uniform1f(L.uZoom, view.zoom);
+      gl.uniform1f(L.uTime, clock); gl.uniform1f(L.uBase, Math.log2(citySize / px / quality) - .45); gl.uniform1f(L.uLayerY, top); gl.uniform1f(L.uLayerH, Math.max(1, heroH));
+      gl.uniform3f(L.uLens, lens.x, lens.y - top, isHome && heroSeen ? lens.r : 0);
+      gl.uniform3f(L.uRod, rod.x, isWipe && heroSeen ? rod.w : 0, heroH - top);
+      gl.uniform4fv(L.uPane, panes); gl.uniform1i(L.uPanes, n);
+      gl.uniform1f(L.uBreak, heroSeen ? sheet.t : 0); gl.uniform1f(L.uGate, isGate ? 1 : 0); gl.uniform1f(L.uFogged, isFog && heroSeen ? 1 : 0);
+      gl.uniform1f(L.uEnd, heroH - top); gl.uniform2f(L.uHit, sheet.hit[0], sheet.hit[1]);
+    }
+    gl.useProgram(prog); set(U); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (breaker && sheet.t > 0 && heroSeen) {
+      gl.useProgram(breaker); set(V);
+      ["uRoads", "uWater", "uVeg", "uClaim", "uTruth", "uCity", "uFog"].forEach(function (n) { gl.uniform1i(V[n], tex[n].unit); });
+      gl.bindVertexArray(sheet.array); gl.drawArrays(gl.TRIANGLES, 0, sheet.count); gl.bindVertexArray(screenArray); gl.useProgram(prog);
+    }
     if (grip && isHome) grip.style.transform = "translate(" + (lens.x - lens.r) + "px," + (lens.y - lens.r) + "px)";
 
     if (seam && isWipe) seam.style.transform = "translateX(" + rod.x + "px)";
@@ -583,7 +848,7 @@ void main(){
     }
     if (moving || now < awake || (!still && heroSeen && !document.hidden)) ask();
   }
-  function resize() { measure(); measurePanes(); drawLayers(); drawWipe(); setupLens(); setupRod(); wake(); }
+  function resize() { measure(); measurePanes(); drawLayers(); drawWipe(); drawGate(); drawFog(); setupLens(); setupRod(); wake(); }
 
   var timer = 0, seenW = 0;
   addEventListener("scroll", wake, { passive: true });
@@ -603,14 +868,14 @@ void main(){
   var big = fine && gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 4096;
   Promise.all([
     image(big ? "roads.webp" : "roads-small.webp"), image("water.webp"), image("veg.webp"),
-    isHome || isWipe ? data("plan") : null, isWipe ? data("august") : null,
+    isHome || isWipe || isGate ? data("plan") : null, isWipe || isFog ? data("august") : null,
     document.fonts ? document.fonts.load('700 80px "Anek"') : null
   ]).then(function (got) {
     upload("uRoads", got[0], false, true); upload("uWater", got[1], false, true); upload("uVeg", got[2], false, true);
     plan = got[3]; august = got[4];
     return paintCity();
   }).then(function () {
-    ready = true; seenW = root.clientWidth; resize(); smoothWheel();
+    ready = true; seenW = root.clientWidth; root.classList.add("gl-text"); resize(); smoothWheel();
     // the canvas fades in over the still picture; the drawn panes take over once it has
     requestAnimationFrame(function () { requestAnimationFrame(function () {
       root.classList.add("gl");

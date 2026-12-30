@@ -17,9 +17,11 @@ plain map and the verified numbers. Without WebGL2 the page uses `assets/map/sti
 
 - `assets/css/glass.css`: all styles. `assets/js/home.js`: the homepage. `assets/js/post.js`: posts.
 - A post can set `map: "x,y"` (0 to 1) in its front matter to choose the part of the city behind its title.
-- `design: panes` in the front matter gives a post the August-to-now header and one pane per section,
-  as in "What changed after Phase 3". The header's title and `assets/data/august.json` belong to that
-  post, so another post that wants this design needs its own drawing in `drawWipe`.
+- `design: panes` in the front matter gives a post one pane of glass per section, and `scene` picks its header:
+  `wipe` (a glass rod between August's grid and the current map), `gate` (a sheet of glass that breaks
+  and mends) or `fog` (August's grid behind a rainy window that can be wiped). `wipe` and `gate` draw
+  their titles in `drawWipe` and `drawGate`, so those two belong to their posts. `fog` works with any title.
+  A post with neither field gets the plain layout.
 - `assets/data/plan.json` holds the solver plan and verifier results on the homepage. It comes from
   `tools/export_plan.py`, which runs AegisOps itself on the Lucknow exercise.
 - `tools/render_map.py` makes the map images from the OSM extract in the AegisOps repository.

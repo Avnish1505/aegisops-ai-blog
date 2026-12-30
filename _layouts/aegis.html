@@ -9,6 +9,11 @@
   <link rel="preload" href="{{ '/assets/fonts/anek-latin.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ '/assets/css/glass.css' | relative_url }}?v={{ site.time | date: '%s' }}">
   <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"{{ site.baseurl }}/*"},"eagerness":"moderate"}]}</script>
+  <script>
+    // The next page opens out from the point that was clicked, where the browser has view transitions
+    addEventListener("pointerdown", function (e) { try { sessionStorage.setItem("at", e.clientX + "px " + e.clientY + "px"); } catch (_) {} }, true);
+    try { document.documentElement.style.setProperty("--at", sessionStorage.getItem("at") || "50% 40%"); } catch (_) {}
+  </script>
 </head>
 <body class="{% if page.home %}is-home{% elsif page.date %}is-post{% if page.design == "panes" %} is-panes{% endif %}{% else %}is-page{% endif %}">
   <a class="skip" href="#main">Skip to content</a>
@@ -31,14 +36,24 @@
   {%- else %}
   {%- comment %} A post can choose where on the map its header sits with `map: "x,y"` (0 to 1). {% endcomment %}
   {%- if page.design == "panes" %}
-  <section class="wipe" data-hero="wipe">
+  <section class="wipe scene-{{ page.scene }}" data-hero="{{ page.scene }}">
     <div id="title-slot"></div>
     <div class="wipe-pane pane" data-glass>
       <p>{{ page.description }}</p>
       <p class="when"><time datetime="{{ page.date | date_to_xmlschema }}">{{ page.date | date: "%-d %B %Y" }}</time><span id="read-time"></span></p>
+      {%- if page.archived %}<p class="when"><span class="tag">Archived, mostly replaced</span></p>{% endif %}
+      {%- case page.scene %}
+      {%- when "gate" %}
+      <p class="gl-only"><button id="smash" class="smash" type="button">Break the glass</button></p>
+      {%- when "fog" %}
+      <p class="gl-only"><span class="fine-only">Wipe the window</span><span class="touch-only">Wipe the window with a finger</span> to see August’s grid. The raindrops show today’s city.</p>
+      {%- else %}
       <p class="gl-only">Drag the glass rod to compare the two.</p>
+      {%- endcase %}
     </div>
+    {%- if page.scene == "wipe" %}
     <div id="seam" class="seam" role="slider" tabindex="0" hidden aria-label="Compare August with now. Left of the rod is the August grid, right of it is the current map." aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23"/><path d="M19 16l-8 8 8 8M29 16l8 8-8 8"/></svg></div>
+    {%- endif %}
   </section>
   {%- else %}
   <section class="post-hero" data-hero="post" data-at="{{ page.map | default: '.52,.52' }}">
