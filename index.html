@@ -1,0 +1,73 @@
+---
+layout: aegis
+title: AegisOps AI Engineering Blog
+description: "Notes from building AegisOps, a research platform that turns flood reports into solver-backed response plans that a person approves."
+home: true
+---
+<section class="hero" data-hero="home">
+  <div class="say" id="say-slot">
+    <p>The plan says 5.3&nbsp;minutes.<span> The road says 10.6.</span></p>
+  </div>
+  <div class="hero-pane pane" data-glass>
+    <h1>Notes from building AegisOps</h1>
+    <p>AegisOps is a research platform, not an emergency system. It reads reports from a fictional flood exercise in Lucknow, plans a response with a solver, re-checks every number, and waits for a person to approve.</p>
+    <p class="try">One travel time in this plan was halved on purpose. <span class="gl-only"><span class="fine-only">Move the glass over the map</span><span class="touch-only">Drag the glass</span> to see what the road network says.</span></p>
+  </div>
+  <button id="grip" class="grip" type="button" hidden aria-label="Checking glass. Use the arrow keys to move it across the map. Under it, the plan's 5.3 minutes becomes 10.6."></button>
+</section>
+
+<section class="posts" id="posts">
+  <h2>Posts</h2>
+  <div class="slabs">
+  {%- for post in site.posts %}
+    <article class="slab pane{% if post.archived %} is-archived{% endif %}" data-glass>
+      <h3><a href="{{ post.url | relative_url }}">{{ post.title }}</a></h3>
+      <p>{{ post.description }}</p>
+      <p class="when"><time datetime="{{ post.date | date_to_xmlschema }}">{{ post.date | date: "%-d %B %Y" }}</time><span>{{ post.content | strip_html | number_of_words | divided_by: 230 | at_least: 1 }} min read</span>{% if post.archived %}<span class="tag">Archived, mostly replaced</span>{% endif %}</p>
+    </article>
+  {%- endfor %}
+  </div>
+</section>
+
+<section class="break" id="break">
+  <div class="pane" data-glass>
+    <div class="break-head">
+      <h2>Break the plan</h2>
+      <p>This is a real solver plan for the exercise: 20 incidents, 45 units, 37 assignments on road travel times. Pick a fault. What you see is what the verifier returned when that fault was injected into it.</p>
+    </div>
+    <div class="break-body" id="bench">
+      <noscript><p>This part needs JavaScript. The same faults are in the <a href="https://github.com/Avnish1505/aegisops-ai/blob/main/reports/fault_injection.md">fault-injection report</a>.</p></noscript>
+    </div>
+    <p class="break-foot">The project's own report does this on 50 other scenarios: <a href="https://github.com/Avnish1505/aegisops-ai/blob/main/reports/fault_injection.md">650 of 650 faults caught, 0 of 50 clean plans blocked</a>. The faults were written alongside the checks, so this shows that each check does its job. It is not an attack test.</p>
+  </div>
+</section>
+
+<section class="path" id="path">
+  <div class="path-text pane" data-glass>
+    <h2>Six panes between a report and a decision</h2>
+    <ol id="steps">
+      <li><button type="button" aria-expanded="true">Read</button><p>A model fills typed fields from a report in English, Hindi or Hinglish. A field that cannot quote the report is dropped.</p></li>
+      <li><button type="button" aria-expanded="false">Triage</button><p>An operator confirms the facts. Severity comes from fixed rules, never from the model.</p></li>
+      <li><button type="button" aria-expanded="false">Plan</button><p>A CP-SAT solver assigns units on OSRM road times, and names the constraints that cannot all hold.</p></li>
+      <li><button type="button" aria-expanded="false">Verify</button><p>Nineteen pure checks recompute what can be recomputed. A critical failure blocks the plan.</p></li>
+      <li><button type="button" aria-expanded="false">Decide</button><p>A second person approves or rejects with a reason code. Whoever proposed the plan cannot approve it.</p></li>
+      <li><button type="button" aria-expanded="false">Communicate</button><p>The model drafts the situation report. Its numbers are checked again, and nothing is sent.</p></li>
+    </ol>
+  </div>
+  <div class="stack" id="stack" aria-hidden="true">
+    <div>Read</div><div>Triage</div><div>Plan</div><div>Verify</div><div>Decide</div><div>Communicate</div>
+  </div>
+</section>
+
+<section class="gaps" id="gaps">
+  <div class="pane" data-glass>
+    <h2>What has not been run</h2>
+    <dl>
+      <div><dt>LLM allocation against the solver</dt><dd>The harness is built. No live model has been through it, so there is no result.</dd></div>
+      <div><dt>Accuracy, latency and cost of the reader</dt><dd>Only mocked and oracle models so far. No figure is claimed.</dd></div>
+      <div><dt>The user study</dt><dd>The protocol and the instrument exist. No sessions have been held.</dd></div>
+      <div><dt>The public demo</dt><dd>Configured, not deployed.</dd></div>
+    </dl>
+    <p><a href="https://github.com/Avnish1505/aegisops-ai/blob/main/docs/STATUS.md">STATUS.md</a> pairs every claim about the code with the file or test that shows it.</p>
+  </div>
+</section>

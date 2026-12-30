@@ -1,2 +1,6 @@
 .sf/
 .DS_Store
+tex/
+_site/
+.jekyll-cache/
+__pycache__/

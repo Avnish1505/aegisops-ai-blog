@@ -1,0 +1,9 @@
+Rendered by tools/render_map.py from deploy/osm/lucknow.osm.pbf in the AegisOps repository
+(Geofabrik central-zone extract, OSM data of 2026-09-22), 16 km around 26.8585 N, 80.9520 E.
+
+Map data (c) OpenStreetMap contributors, Open Database License 1.0:
+https://www.openstreetmap.org/copyright
+
+roads: streets, railways and building outlines. water: distance from the shore, 2 m per step,
+128 at the shore. veg: mapped green areas, plus land with no streets. still: a picture of the
+finished map, used while loading and without WebGL2.

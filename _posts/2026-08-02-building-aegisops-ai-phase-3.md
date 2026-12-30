@@ -1,6 +1,7 @@
 ---
 title: "Building AegisOps AI: Engineering a Human-Supervised Crisis Decision-Support Platform"
 date: 2026-08-02 12:00:00 +0530
+map: ".30,.44"
 description: "The original write-up: requirements, architecture, the rule-based engine, the NIM adapter and its validation, as the system stood at the end of Phase 3."
 archived: >-
   **Archived.** This describes AegisOps at the end of Phase 3, in August 2026, and much of it
