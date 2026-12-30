@@ -156,6 +156,22 @@
     if (el.scrollWidth > el.clientWidth + 1) el.tabIndex = 0;
   });
 
+  /* Posts with `design: panes`: each section becomes its own pane, heading on the left */
+  if (document.body.classList.contains("is-panes")) {
+    var parts = [], part = null;
+    Array.prototype.slice.call(prose.children).forEach(function (el) {
+      if (!part || el.tagName === "H2") {
+        part = document.createElement("section"); part.className = "pane part"; part.setAttribute("data-glass", "");
+        part.body = document.createElement("div"); part.body.className = "part-body";
+        if (el.tagName === "H2") part.appendChild(el); else part.classList.add("is-intro");
+        part.appendChild(part.body); parts.push(part);
+        if (el.tagName === "H2") return;
+      }
+      part.body.appendChild(el);
+    });
+    parts.forEach(function (p) { prose.appendChild(p); });
+  }
+
   /* 7. Table of contents from H2s */
   var tocList = document.getElementById("toc-list");
   var h2s = headings("h2");

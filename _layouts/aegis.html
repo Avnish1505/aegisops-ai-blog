@@ -7,9 +7,10 @@
   <meta name="theme-color" content="#0B3A43">
   <link rel="icon" type="image/svg+xml" href="{{ '/assets/mark.svg' | relative_url }}">
   <link rel="preload" href="{{ '/assets/fonts/anek-latin.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="{{ '/assets/css/glass.css' | relative_url }}">
+  <link rel="stylesheet" href="{{ '/assets/css/glass.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+  <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"{{ site.baseurl }}/*"},"eagerness":"moderate"}]}</script>
 </head>
-<body class="{% if page.home %}is-home{% elsif page.date %}is-post{% else %}is-page{% endif %}">
+<body class="{% if page.home %}is-home{% elsif page.date %}is-post{% if page.design == "panes" %} is-panes{% endif %}{% else %}is-page{% endif %}">
   <a class="skip" href="#main">Skip to content</a>
   <canvas id="map" class="map" aria-hidden="true" data-base="{{ '/assets/' | relative_url }}"></canvas>
 
@@ -29,6 +30,17 @@
   {{ content }}
   {%- else %}
   {%- comment %} A post can choose where on the map its header sits with `map: "x,y"` (0 to 1). {% endcomment %}
+  {%- if page.design == "panes" %}
+  <section class="wipe" data-hero="wipe">
+    <div id="title-slot"></div>
+    <div class="wipe-pane pane" data-glass>
+      <p>{{ page.description }}</p>
+      <p class="when"><time datetime="{{ page.date | date_to_xmlschema }}">{{ page.date | date: "%-d %B %Y" }}</time><span id="read-time"></span></p>
+      <p class="gl-only">Drag the glass rod to compare the two.</p>
+    </div>
+    <div id="seam" class="seam" role="slider" tabindex="0" hidden aria-label="Compare August with now. Left of the rod is the August grid, right of it is the current map." aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23"/><path d="M19 16l-8 8 8 8M29 16l8 8-8 8"/></svg></div>
+  </section>
+  {%- else %}
   <section class="post-hero" data-hero="post" data-at="{{ page.map | default: '.52,.52' }}">
     <div class="pane title-pane" data-glass>
       <div id="title-slot"></div>
@@ -37,6 +49,7 @@
       {%- endif %}
     </div>
   </section>
+  {%- endif %}
 
   <div class="sheet">
     {%- if page.date %}
@@ -75,13 +88,13 @@
 
   <script>window.AEGIS_ILLUS_BASE = "{{ '/assets/illustrations/' | relative_url }}";</script>
   {%- if page.home %}
-  <script src="{{ '/assets/js/home.js' | relative_url }}" defer></script>
+  <script src="{{ '/assets/js/home.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   {%- else %}
-  <script src="{{ '/assets/js/post.js' | relative_url }}" defer></script>
+  <script src="{{ '/assets/js/post.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   {%- if content contains 'language-mermaid' %}
   {%- include custom-head.html %}
   {%- endif %}
   {%- endif %}
-  <script src="{{ '/assets/js/glass.js' | relative_url }}" defer></script>
+  <script src="{{ '/assets/js/glass.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
 </body>
 </html>

@@ -17,9 +17,15 @@ plain map and the verified numbers. Without WebGL2 the page uses `assets/map/sti
 
 - `assets/css/glass.css`: all styles. `assets/js/home.js`: the homepage. `assets/js/post.js`: posts.
 - A post can set `map: "x,y"` (0 to 1) in its front matter to choose the part of the city behind its title.
+- `design: panes` in the front matter gives a post the August-to-now header and one pane per section,
+  as in "What changed after Phase 3". The header's title and `assets/data/august.json` belong to that
+  post, so another post that wants this design needs its own drawing in `drawWipe`.
 - `assets/data/plan.json` holds the solver plan and verifier results on the homepage. It comes from
   `tools/export_plan.py`, which runs AegisOps itself on the Lucknow exercise.
 - `tools/render_map.py` makes the map images from the OSM extract in the AegisOps repository.
+
+The city is painted once into a texture at load and only sampled after that. Mouse-wheel scrolling runs in
+the same frame as the drawing (`smoothWheel`), so the glass does not trail behind the text.
 
 Preview locally with `jekyll serve`. The page loads its images and data over HTTP, so opening the
 built files from disk shows only the fallback.

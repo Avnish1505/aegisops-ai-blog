@@ -13,7 +13,9 @@
   if (!canvas) return;
   var BASE = canvas.dataset.base;
   var hero = document.querySelector("[data-hero]");
-  var isHome = hero && hero.dataset.hero === "home";
+  var kind = hero ? hero.dataset.hero : "";
+  var isHome = kind === "home", isWipe = kind === "wipe";
+  var seam = document.getElementById("seam");
   var grip = document.getElementById("grip");
   var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var fine = matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -21,19 +23,13 @@
   if (!gl) { root.classList.add("no-gl"); return; }
 
   var VERT = "#version 300 es\nin vec2 a;void main(){gl_Position=vec4(a,0.,1.);}";
-  var FRAG = `#version 300 es
+  /* The city is expensive to paint, so it is painted once, in tiles, into a texture (CITY).
+     Every frame after that only samples it. */
+  var CITY = `#version 300 es
 precision highp float;
-uniform vec2 uRes;          // css px
-uniform float uScale;       // device px per css px
-uniform vec2 uCam;          // map position at the top-left of the screen
-uniform float uZoom;        // map units per css px
-uniform float uTime, uLayerY, uLayerH;
-uniform vec3 uLens;         // x, y, radius in css px
-uniform vec4 uPane[8];      // centre x,y and half size
-uniform int uPanes;
-uniform sampler2D uRoads, uWater, uVeg, uClaim, uTruth;
+uniform float uSize;
+uniform sampler2D uRoads, uWater, uVeg;
 out vec4 o;
-
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
@@ -45,8 +41,8 @@ vec2 fields(vec2 p){p+=vec2(noise(p*.7),noise(p*.7+9.))*.9;vec2 i=floor(p),f=fra
   return vec2(id,b-a);}
 float shore(vec2 uv,float lod){return (textureLod(uWater,uv,lod).r*255.-128.)*2.;} // metres, + inside water
 
-vec3 falseColour(vec2 uv,float lod){
-  float keep=1.-smoothstep(1.,4.,lod);
+vec4 paint(vec2 uv){
+  const float lod=0.,keep=1.;
   float road=textureLod(uRoads,uv,lod).r, veg=textureLod(uVeg,uv,max(0.,lod-1.5)).r, m=shore(uv,max(0.,lod-1.));
   float n=mix(.5,fbm(uv*150.),max(keep,.35)), fine=mix(.5,noise(uv*1500.),keep);
   vec3 city=mix(vec3(.10,.27,.31),vec3(.30,.54,.56),n*.75+fine*.30);
@@ -63,14 +59,48 @@ vec3 falseColour(vec2 uv,float lod){
   float reach=fbm(uv*46.+11.);
   float flood=smoothstep(-(reach-.34)*560.,-(reach-.34)*560.+48.,m)*step(.34,reach);
   float river=smoothstep(-6.,8.,m);
-  // light on moving water: thin bright lines where two slow noises cross
-  float r1=noise(uv*vec2(210.,330.)+vec2(uTime*.16,-uTime*.10)),r2=noise(uv*vec2(340.,240.)-vec2(uTime*.12,uTime*.14)+5.);
-  float rip=1.-smoothstep(0.,.055,abs(r1-r2));
   vec3 deep=mix(vec3(.006,.075,.10),vec3(.03,.21,.25),n);
   c=mix(c,mix(c*.30,deep+vec3(.02,.10,.11),.72),flood*.88);
   c=mix(c,deep,river);
-  c+=vec3(.42,.74,.76)*rip*max(river*.26,flood*.07)*max(keep,.15);
-  return c;
+  return vec4(c,max(river,flood*.27)); // alpha: how much open water there is to shimmer
+}
+void main(){vec4 c=paint(gl_FragCoord.xy/uSize);o=vec4(clamp(c.rgb,0.,1.),c.a);}`;
+
+  var FRAG = `#version 300 es
+precision highp float;
+uniform vec2 uRes;          // css px
+uniform float uScale;       // device px per css px
+uniform vec2 uCam;          // map position at the top-left of the screen
+uniform float uZoom;        // map units per css px
+uniform float uTime, uLayerY, uLayerH;
+uniform vec3 uLens;         // x, y, radius in css px
+uniform vec3 uRod;          // seam x, half width, bottom edge; half width 0 for none
+uniform vec4 uPane[8];      // centre x,y and half size
+uniform int uPanes;
+uniform float uBase;        // mip level of uCity that matches one device pixel
+uniform sampler2D uCity, uRoads, uWater, uVeg, uClaim, uTruth;
+out vec4 o;
+
+float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+float shore(vec2 uv,float lod){return (textureLod(uWater,uv,lod).r*255.-128.)*2.;} // metres, + inside water
+
+vec3 falseColour(vec2 uv,float lod){
+  float l=max(uBase+lod,0.);
+  if(lod>2.){
+    // frosted: four taps hide the blockiness of a single small mip
+    float d=exp2(l)*.75/float(textureSize(uCity,0).x);
+    return .25*(textureLod(uCity,uv+vec2(d,d*.4),l).rgb+textureLod(uCity,uv+vec2(-d*.4,d),l).rgb
+               +textureLod(uCity,uv-vec2(d,d*.4),l).rgb+textureLod(uCity,uv-vec2(-d*.4,d),l).rgb);
+  }
+  vec4 c=textureLod(uCity,uv,l);
+  if(c.a>.03){
+    // light on moving water: thin bright lines where two slow noises cross
+    float r1=noise(uv*vec2(210.,330.)+vec2(uTime*.16,-uTime*.10)),r2=noise(uv*vec2(340.,240.)-vec2(uTime*.12,uTime*.14)+5.);
+    c.rgb+=vec3(.42,.74,.76)*(1.-smoothstep(0.,.055,abs(r1-r2)))*c.a*.26;
+  }
+  return c.rgb;
 }
 vec3 plainMap(vec2 uv){
   float road=texture(uRoads,uv).r, veg=texture(uVeg,uv).r, m=shore(uv,0.);
@@ -88,6 +118,23 @@ vec3 outside(vec2 p,float lod){
 }
 vec3 inside(vec2 p){
   vec3 c=plainMap(uCam+p*uZoom);vec4 l=layer(uTruth,p,0.);return c*(1.-l.a)+l.rgb;
+}
+// two worlds side by side: the drawing in uTruth left of the seam, the city right of it
+vec3 world(vec2 p,float lod){
+  if(uRod.y>0.&&p.x<uRod.x&&p.y<uRod.z){vec4 l=layer(uTruth,p,lod);return l.rgb/max(l.a,.001);}
+  return outside(p,lod);
+}
+// a solid glass rod: like any cylinder lens it shows what is behind it the other way round
+vec3 rod(vec2 p){
+  float t=(p.x-uRod.x)/uRod.y,s=sqrt(max(1.-t*t,0.)),w=uRod.y;
+  float bend=-t*w*(1.25+2.6*(1.-s)),ab=(.05+.16*(1.-s))*w*t;
+  vec2 q=vec2(uRod.x,p.y);
+  vec3 c=vec3(world(q+vec2(bend-ab,0.),.6).r,world(q+vec2(bend,0.),.6).g,world(q+vec2(bend+ab,0.),.6).b);
+  c=mix(c,c*vec3(.66,1.,.93)+vec3(.0,.05,.04),smoothstep(.35,1.,abs(t))*.75);
+  c*=1.-.45*smoothstep(.80,1.,abs(t));
+  c+=vec3(1)*(.90*exp(-pow((t+.52)*8.5,2.))+.30*exp(-pow((t+.20)*18.,2.)));
+  c+=vec3(.72,1.,.94)*.50*exp(-pow((t-.74)*9.,2.));
+  return c;
 }
 float box(vec2 p,vec2 b,float r){vec2 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
 
@@ -126,14 +173,22 @@ void main(){
       vec2 off=-n*h*h*64.;
       float lod=mix(.6,5.2,smoothstep(.0,.75,t));
       vec3 g;
-      if(h>.05){vec2 u=off*.14;g=vec3(outside(p+off-u,lod).r,outside(p+off,lod).g,outside(p+off+u,lod).b);}
-      else g=outside(p+off,lod);
+      if(h>.05){vec2 u=off*.14;g=vec3(world(p+off-u,lod).r,world(p+off,lod).g,world(p+off+u,lod).b);}
+      else g=world(p+off,lod);
       c=mix(g,vec3(.965,.99,.985),mix(.10,.86,smoothstep(.06,.80,t)));
       float lit=max(dot(n,L),0.),back=max(dot(n,-L),0.);
       c=mix(c,c*vec3(.62,.98,.90),smoothstep(.55,1.,h)*.55);
       c+=vec3(1)*pow(lit,2.)*smoothstep(.72,.95,h)*.75+vec3(.7,1.,.94)*pow(back,3.)*smoothstep(.70,.95,h)*.5;
     }else{
-      c=outside(p,0.);
+      float side=abs(p.x-uRod.x);
+      if(uRod.y>0.&&side<uRod.y&&p.y<uRod.z)c=rod(p);
+      else{
+        c=world(p,0.);
+        if(uRod.y>0.&&p.y<uRod.z){
+          c*=1.-.42*exp(-(side-uRod.y)/(p.x>uRod.x?26.:9.));
+          c+=vec3(.55,.95,.88)*(p.x>uRod.x?.55:0.)*exp(-pow((side-uRod.y*1.7)/7.,2.));
+        }
+      }
       if(hit>=0)c*=1.-.34*exp(-max(box(bp-vec2(5.,12.),bx.zw,rad),0.)/20.);
     }
     if(R>1.){
@@ -152,20 +207,21 @@ void main(){
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
     return s;
   }
-  var prog = gl.createProgram(), U = {};
-  try {
-    gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT));
-    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-  } catch (e) { console.error(e); root.classList.add("no-gl"); return; }
+  function program(frag) {
+    var g = gl.createProgram();
+    gl.attachShader(g, shader(gl.VERTEX_SHADER, VERT)); gl.attachShader(g, shader(gl.FRAGMENT_SHADER, frag));
+    gl.bindAttribLocation(g, 0, "a"); gl.linkProgram(g);
+    if (!gl.getProgramParameter(g, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(g));
+    return g;
+  }
+  var prog, painter, U = {};
+  try { prog = program(FRAG); painter = program(CITY); } catch (e) { console.error(e); root.classList.add("no-gl"); return; }
   gl.useProgram(prog);
-  ["uRes", "uScale", "uCam", "uZoom", "uTime", "uLayerY", "uLayerH", "uLens", "uPane", "uPanes",
-    "uRoads", "uWater", "uVeg", "uClaim", "uTruth"].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
+  ["uRes", "uScale", "uCam", "uZoom", "uTime", "uLayerY", "uLayerH", "uLens", "uRod", "uPane", "uPanes",
+    "uCity", "uBase", "uRoads", "uWater", "uVeg", "uClaim", "uTruth"].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  var at = gl.getAttribLocation(prog, "a");
-  gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
   var tex = {};
   function makeTexture(name, unit, wrap) {
@@ -187,11 +243,35 @@ void main(){
   makeTexture("uRoads", 0, gl.MIRRORED_REPEAT); makeTexture("uWater", 1, gl.MIRRORED_REPEAT);
   makeTexture("uVeg", 2, gl.MIRRORED_REPEAT);
   makeTexture("uClaim", 3, gl.CLAMP_TO_EDGE); makeTexture("uTruth", 4, gl.CLAMP_TO_EDGE);
+  makeTexture("uCity", 5, gl.MIRRORED_REPEAT);
+
+  var citySize = Math.min(fine ? 4096 : 2048, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  function paintCity() {
+    return new Promise(function (done) {
+      var fb = gl.createFramebuffer(), parts = 4, step = citySize / parts, n = 0;
+      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, tex.uCity.t);
+      gl.texStorage2D(gl.TEXTURE_2D, Math.log2(citySize) + 1, gl.RGBA8, citySize, citySize);
+      gl.useProgram(painter);
+      ["uRoads", "uWater", "uVeg"].forEach(function (name, i) { gl.uniform1i(gl.getUniformLocation(painter, name), i); });
+      gl.uniform1f(gl.getUniformLocation(painter, "uSize"), citySize);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex.uCity.t, 0);
+      gl.viewport(0, 0, citySize, citySize); gl.enable(gl.SCISSOR_TEST);
+      // a tile at a time, so the page stays responsive while it paints
+      (function tile() {
+        gl.scissor(n % parts * step, Math.floor(n / parts) * step, step, step);
+        gl.drawArrays(gl.TRIANGLES, 0, 3); gl.flush();
+        if (++n < parts * parts) return setTimeout(tile, 0);
+        gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb);
+        gl.activeTexture(gl.TEXTURE5); gl.generateMipmap(gl.TEXTURE_2D);
+        gl.useProgram(prog); done();
+      })();
+    });
+  }
 
   function image(src) {
-    return new Promise(function (ok, no) {
-      var i = new Image(); i.onload = function () { ok(i); }; i.onerror = no; i.src = BASE + "map/" + src;
-    });
+    var i = new Image(); i.src = BASE + "map/" + src;
+    return i.decode().then(function () { return i; });
   }
 
   /* ---------- size and camera ---------- */
@@ -204,13 +284,16 @@ void main(){
     canvas.width = Math.round(W * quality); canvas.height = Math.round(H * quality);
     gl.viewport(0, 0, canvas.width, canvas.height);
     // pixels per map width: wide enough for the route, never less than the screen needs
-    px = isHome ? Math.max(W * 1.72, H * 1.75, 1150) : Math.max(W * 1.35, 1500);
+    px = isHome || isWipe ? Math.max(W * 1.72, H * 1.75, 1150) : Math.max(W * 1.35, 1500);
     view.zoom = 1 / px;
     if (isHome) {
       // the marked route runs from x .462 to .800; keep it in the open part above the sentence
       var small = W < 760;
       view.x = (small ? .636 : .615) - (small ? .5 : .56) * W / px;
       view.y = .549 - (small ? .24 : .37) * heroH / px;
+    } else if (isWipe) {
+      // the busiest part of the plan, from Charbagh to Hazratganj, sits right of the seam
+      view.x = .43 - .72 * W / px; view.y = .575 - .40 * heroH / px;
     } else {
       var at = (hero && hero.dataset.at || ".5,.5").split(",");
       view.x = +at[0] - .5 * W / px; view.y = +at[1] - .35 * H / px;
@@ -219,12 +302,13 @@ void main(){
   function camera() {
     var y = scrollY, first = Math.min(y, heroH), rest = Math.max(0, y - heroH);
     var room = Math.max(0, .97 - view.y - (heroH + H) / px) * px;
-    var drift = isHome ? Math.min(.22, room / Math.max(1, docH - heroH - H)) : 0;
-    return [view.x, view.y + (first * (isHome ? 1 : .35) + rest * drift) / px];
+    var left = Math.max(1, docH - heroH - H);
+    var drift = isHome || isWipe ? Math.min(.22, room / left) : 0;
+    return [view.x + (isWipe ? .22 * Math.min(1, rest / left) : 0), view.y + (first * (isHome || isWipe ? 1 : .35) + rest * drift) / px];
   }
 
   /* ---------- the two drawings under and over the glass ---------- */
-  var plan = null, spots = null;
+  var plan = null, august = null, spots = null;
   var PLACES = [["Charbagh", .3412, .6731], ["Chowk", .2034, .4362], ["Hazratganj", .4551, .5256, 24], ["Gomti Nagar", .7908, .5389, 62],
     ["Indira Nagar", .7361, .3351], ["Aliganj", .4751, .1769], ["Nishat Ganj", .5187, .4367], ["Vibhuti Khand", .8216, .4389],
     ["Mahanagar", .5383, .3895], ["Aminabad", .3448, .5679, 26], ["Vikas Nagar", .5749, .2525], ["Khadra", .2803, .3491]];
@@ -298,6 +382,96 @@ void main(){
     paint(true); upload("uTruth", cv, true);
   }
 
+  /* The "What changed" header. Right of the seam, the September plan on the map. Left of it, a
+     scenario from the August generator on its 0-100 grid, allocated by the August greedy engine. */
+  function drawWipe() {
+    if (!isWipe || !plan || !august) return;
+    var s = Math.min(quality, 2), small = W < 760;
+    var cv = document.createElement("canvas"); cv.width = Math.round(W * s); cv.height = Math.round(heroH * s);
+    var c = cv.getContext("2d"), family = '"Anek", system-ui, sans-serif';
+    var slot = document.getElementById("title-slot").getBoundingClientRect();
+    var size = parseFloat(getComputedStyle(document.getElementById("title-slot")).fontSize);
+    var left = slot.left, base = slot.top + scrollY + size * .80;
+    function title(colour, halo) {
+      c.textAlign = "left"; c.font = "700 " + size + "px " + family; c.fillStyle = colour;
+      if ("letterSpacing" in c) c.letterSpacing = (-size * .035) + "px";
+      if (halo) { c.shadowColor = "rgba(3,30,37,.6)"; c.shadowBlur = size * .22 * s; }
+      c.fillText("What changed", left, base); c.fillText("after Phase 3", left, base + size * .90);
+      c.shadowBlur = 0; c.shadowColor = "transparent"; if ("letterSpacing" in c) c.letterSpacing = "0px";
+    }
+    function dot(x, y, r, fill, line) {
+      c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = fill; c.fill(); c.lineWidth = 2; c.strokeStyle = line; c.stroke();
+    }
+    function tag(text, x, y, fill, ink, right) {
+      c.font = "700 " + (small ? 15 : 19) + "px " + family; c.textAlign = "left";
+      var w = c.measureText(text).width + (small ? 22 : 28), h = small ? 32 : 40; if (right) x -= w;
+      c.beginPath(); c.roundRect(x, y, w, h, h / 2); c.fillStyle = fill; c.fill();
+      c.fillStyle = ink; c.fillText(text, x + (small ? 11 : 14), y + h * .67);
+    }
+    // now
+    c.setTransform(s, 0, 0, s, 0, 0); c.lineJoin = c.lineCap = "round";
+    var X = function (u) { return (u - view.x) * px; }, Y = function (v) { return (v - view.y) * px; };
+    plan.asg.forEach(function (a) {
+      c.beginPath(); a.p.forEach(function (q, i) { c[i ? "lineTo" : "moveTo"](X(q[0]), Y(q[1])); });
+      c.strokeStyle = "rgba(4,38,46,.55)"; c.lineWidth = 7; c.stroke(); c.strokeStyle = "#fff"; c.lineWidth = 3; c.stroke();
+    });
+    plan.inc.forEach(function (i) { dot(X(i.at[0]), Y(i.at[1]), i.sev === "critical" ? 8 : 5.5, "#fff", "#04262E"); });
+    if (!small) PLACES.forEach(function (q) {
+      var x = X(q[1]), y = Y(q[2]) + (q[3] || 0); if (y > base - size || y < 84) return;
+      c.font = "600 15px " + family; c.textAlign = "center"; c.lineWidth = 4; c.strokeStyle = "rgba(4,38,46,.7)";
+      c.strokeText(q[0], x, y); c.fillStyle = "#fff"; c.fillText(q[0], x, y);
+    });
+    title("#fff", true);
+    tag(small ? "Now" : "Now: real places, road routes", W - (small ? 18 : left), small ? 74 : 86, "#fff", "#062B31", true);
+    upload("uClaim", cv, true);
+    // August
+    c.setTransform(s, 0, 0, s, 0, 0); c.fillStyle = "#FFE24D"; c.fillRect(0, 0, W, heroH);
+    var u = Math.max(W * (small ? 1.05 : .66), heroH * .92) / 100, ox = left, oy = small ? 138 : 164;
+    var gx = function (v) { return ox + v * u; }, gy = function (v) { return oy + v * u; };
+    for (var g = 0; g <= 200; g += 10) {
+      c.strokeStyle = "rgba(6,43,49," + (g % 50 ? .20 : .50) + ")"; c.lineWidth = g % 50 ? 1 : 1.5;
+      c.beginPath(); c.moveTo(gx(g), 0); c.lineTo(gx(g), heroH); c.moveTo(0, gy(g)); c.lineTo(W, gy(g)); c.stroke();
+    }
+    c.font = "600 14px " + family; c.fillStyle = "#062B31"; c.textAlign = "left";
+    for (g = 0; g <= 100; g += 10) if (g) c.fillText(g, gx(g) + 5, oy - 6);
+    august.asg.forEach(function (a) {
+      var i = august.inc[a[0]], r = august.units[a[1]];
+      c.beginPath(); c.moveTo(gx(r[0]), gy(r[1])); c.lineTo(gx(i[0]), gy(i[1]));
+      c.strokeStyle = "#062B31"; c.lineWidth = 2.5; c.stroke();
+    });
+    august.units.forEach(function (r) { c.fillStyle = "#062B31"; c.fillRect(gx(r[0]) - 6, gy(r[1]) - 6, 12, 12); });
+    august.inc.forEach(function (i) { dot(gx(i[0]), gy(i[1]), 9, "#FFE24D", "#062B31"); dot(gx(i[0]), gy(i[1]), 3, "#062B31", "#062B31"); });
+    // keep the title clear of the lines behind it
+    var fade = c.createLinearGradient(0, base - size * 1.15, 0, base - size * .72);
+    fade.addColorStop(0, "rgba(255,226,77,0)"); fade.addColorStop(1, "rgba(255,226,77,.93)");
+    c.fillStyle = fade; c.fillRect(0, base - size * 1.15, W, heroH);
+    title("#062B31");
+    tag(small ? "August" : "August: random points, straight lines", left, small ? 74 : 86, "#062B31", "#fff");
+    upload("uTruth", cv, true);
+  }
+
+  var rod = { x: 0, to: 0, w: 0, share: .5, held: false, open: false };
+  function setupRod() {
+    if (!isWipe || !seam) return;
+    rod.w = Math.max(17, Math.min(34, W * .024));
+    rod.to = rod.share * W;
+    if (!rod.open) { rod.open = true; rod.x = still ? rod.to : W + rod.w * 3; } else rod.x = rod.to;
+    seam.hidden = false;
+  }
+  function slide(x) {
+    rod.share = Math.max(.04, Math.min(.96, x / W)); rod.to = rod.share * W;
+    seam.setAttribute("aria-valuenow", Math.round(rod.share * 100)); wake();
+  }
+  if (isWipe && seam) {
+    seam.addEventListener("pointerdown", function (e) { rod.held = true; seam.setPointerCapture(e.pointerId); });
+    seam.addEventListener("pointermove", function (e) { if (rod.held) slide(e.clientX); });
+    ["pointerup", "pointercancel"].forEach(function (n) { seam.addEventListener(n, function () { rod.held = false; }); });
+    seam.addEventListener("keydown", function (e) {
+      var d = { ArrowLeft: -.05, ArrowRight: .05, ArrowDown: -.05, ArrowUp: .05 }[e.key];
+      if (d) { e.preventDefault(); slide((rod.share + d) * W); }
+    });
+  }
+
   /* ---------- the lens ---------- */
   var lens = { x: -999, y: -999, r: 0, tx: 0, ty: 0, held: false, touched: false };
   function lensRadius() { return Math.max(74, Math.min(178, W * .118, heroH * .21)); }
@@ -331,6 +505,36 @@ void main(){
 
   /* ---------- frames ---------- */
   var glassEls = [].slice.call(document.querySelectorAll("[data-glass]"));
+  var paneAt = [];
+  function measurePanes() {
+    paneAt = !fine ? [] : glassEls.map(function (el) {
+      var b = el.getBoundingClientRect(); return [b.left + b.width / 2, b.top + scrollY + b.height / 2, b.width / 2, b.height / 2];
+    });
+  }
+
+  /* Wheel scrolling runs here, in the same frame that draws the glass. The browser would otherwise
+     scroll the text on another thread and the glass would trail behind it. Touch, keyboard, scrollbar
+     and links scroll as usual. */
+  var glide = { on: false, y: 0, to: 0, set: -1 };
+  function scrollsItself(el, dy) {
+    for (; el && el !== document.body && el.nodeType === 1; el = el.parentElement) {
+      if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY) &&
+        (dy < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1)) return true;
+    }
+  }
+  function smoothWheel() {
+    if (!fine || still) return;
+    addEventListener("wheel", function (e) {
+      if (e.defaultPrevented || e.ctrlKey || e.shiftKey || broken || Math.abs(e.deltaX) > Math.abs(e.deltaY) || scrollsItself(e.target, e.deltaY)) return;
+      e.preventDefault();
+      if (!glide.on) { glide.on = true; glide.y = glide.to = scrollY; }
+      var unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? H * .9 : 1;
+      glide.to = Math.max(0, Math.min(root.scrollHeight - innerHeight, glide.to + e.deltaY * unit));
+      wake();
+    }, { passive: false });
+    ["keydown", "pointerdown", "hashchange"].forEach(function (n) { addEventListener(n, function () { glide.on = false; }, true); });
+  }
+
   var ready = false, queued = false, last = 0, clock = 0, slow = 0, frames = 0, awake = 0, broken = false;
   function wake() { awake = performance.now() + 900; ask(); }
   function ask() { if (!queued && !broken) { queued = true; requestAnimationFrame(frame); } }
@@ -338,8 +542,14 @@ void main(){
   function frame(now) {
     queued = false;
     if (!ready) return;
-    var dt = Math.min(60, now - last), heroSeen = scrollY < heroH;
-    var moving = Math.abs(lens.tx - lens.x) + Math.abs(lens.ty - lens.y) > .3;
+    var dt = Math.min(60, now - last);
+    if (glide.on) {
+      glide.y += (glide.to - glide.y) * (1 - Math.exp(-dt / 95));
+      if (Math.abs(glide.to - glide.y) < .4) { glide.y = glide.to; glide.on = false; }
+      scrollTo({ top: glide.y, behavior: "instant" });
+    }
+    var top = scrollY, heroSeen = top < heroH;
+    var moving = Math.abs(lens.tx - lens.x) + Math.abs(lens.ty - lens.y) + Math.abs(rod.to - rod.x) > .3 || glide.on;
     // between movements the water only needs about 30 frames a second
     if (now > awake && !moving && dt < 30) { ask(); return; }
     last = now;
@@ -347,20 +557,23 @@ void main(){
     var ease = still ? 1 : 1 - Math.pow(.0009, dt / 1000 * (lens.touched ? 1.7 : .55));
     lens.x += (lens.tx - lens.x) * ease; lens.y += (lens.ty - lens.y) * ease;
 
+    rod.x += (rod.to - rod.x) * (still || rod.held ? 1 : 1 - Math.pow(.16, dt / 1000));
+
     var cam = camera(), panes = new Float32Array(32), n = 0;
-    if (fine) glassEls.forEach(function (el) {
-      if (n > 7) return;
-      var r = el.getBoundingClientRect();
-      if (r.width < 2 || r.bottom < -60 || r.top > H + 60) return;
-      panes.set([r.left + r.width / 2, r.top + r.height / 2, r.width / 2, r.height / 2], n++ * 4);
+    paneAt.forEach(function (r) {
+      var y = r[1] - top;
+      if (n < 8 && r[2] > 1 && y + r[3] > -60 && y - r[3] < H + 60) panes.set([r[0], y, r[2], r[3]], n++ * 4);
     });
     gl.uniform2f(U.uRes, W, H); gl.uniform1f(U.uScale, quality);
     gl.uniform2f(U.uCam, cam[0], cam[1]); gl.uniform1f(U.uZoom, view.zoom);
-    gl.uniform1f(U.uTime, clock); gl.uniform1f(U.uLayerY, scrollY); gl.uniform1f(U.uLayerH, Math.max(1, heroH));
-    gl.uniform3f(U.uLens, lens.x, lens.y - scrollY, isHome && heroSeen ? lens.r : 0);
+    gl.uniform1f(U.uTime, clock); gl.uniform1f(U.uBase, Math.log2(citySize / px / quality) - .45); gl.uniform1f(U.uLayerY, top); gl.uniform1f(U.uLayerH, Math.max(1, heroH));
+    gl.uniform3f(U.uLens, lens.x, lens.y - top, isHome && heroSeen ? lens.r : 0);
+    gl.uniform3f(U.uRod, rod.x, isWipe && heroSeen ? rod.w : 0, heroH - top);
     gl.uniform4fv(U.uPane, panes); gl.uniform1i(U.uPanes, n);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (grip && isHome) grip.style.transform = "translate(" + (lens.x - lens.r) + "px," + (lens.y - lens.r) + "px)";
+
+    if (seam && isWipe) seam.style.transform = "translateX(" + rod.x + "px)";
 
     // step the resolution down once or twice on a slow GPU
     if (now < awake + 2000 && dt > 5) { frames++; if (dt > 34) slow++; }
@@ -370,7 +583,7 @@ void main(){
     }
     if (moving || now < awake || (!still && heroSeen && !document.hidden)) ask();
   }
-  function resize() { measure(); drawLayers(); setupLens(); wake(); }
+  function resize() { measure(); measurePanes(); drawLayers(); drawWipe(); setupLens(); setupRod(); wake(); }
 
   var timer = 0, seenW = 0;
   addEventListener("scroll", wake, { passive: true });
@@ -381,17 +594,27 @@ void main(){
   });
   document.addEventListener("visibilitychange", wake);
   canvas.addEventListener("webglcontextlost", function (e) { e.preventDefault(); broken = true; root.classList.remove("gl", "gl-panes"); root.classList.add("no-gl"); });
-  if ("ResizeObserver" in window) new ResizeObserver(function () { docH = root.scrollHeight; wake(); }).observe(document.body);
+  if ("ResizeObserver" in window) {
+    var ro = new ResizeObserver(function () { docH = root.scrollHeight; measurePanes(); wake(); });
+    ro.observe(document.body); glassEls.forEach(function (el) { ro.observe(el); });
+  }
 
+  function data(name) { return fetch(BASE + "data/" + name + ".json").then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }
   var big = fine && gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 4096;
   Promise.all([
     image(big ? "roads.webp" : "roads-small.webp"), image("water.webp"), image("veg.webp"),
-    isHome ? fetch(BASE + "data/plan.json").then(function (r) { return r.json(); }) : null,
+    isHome || isWipe ? data("plan") : null, isWipe ? data("august") : null,
     document.fonts ? document.fonts.load('700 80px "Anek"') : null
   ]).then(function (got) {
     upload("uRoads", got[0], false, true); upload("uWater", got[1], false, true); upload("uVeg", got[2], false, true);
-    plan = got[3]; ready = true; seenW = root.clientWidth;
-    root.classList.add("gl"); if (fine) root.classList.add("gl-panes");
-    resize();
+    plan = got[3]; august = got[4];
+    return paintCity();
+  }).then(function () {
+    ready = true; seenW = root.clientWidth; resize(); smoothWheel();
+    // the canvas fades in over the still picture; the drawn panes take over once it has
+    requestAnimationFrame(function () { requestAnimationFrame(function () {
+      root.classList.add("gl");
+      if (fine) setTimeout(function () { root.classList.add("gl-panes"); }, still ? 0 : 420);
+    }); });
   }).catch(function (e) { console.error(e); root.classList.add("no-gl"); });
 })();
