@@ -24,7 +24,12 @@ button{font:inherit;color:inherit}
 .skip:focus{top:1rem}
 
 /* the map: a still picture until the renderer is ready */
-.map{position:fixed;inset:0;width:100%;height:100vh;height:100lvh;z-index:-1;opacity:0;transition:opacity .4s linear}
+.sea{position:fixed;inset:0 0 auto;height:100vh;height:100lvh;z-index:-1;pointer-events:none}
+.map{position:absolute;inset:0 0 auto;width:100%;height:100vh;height:100lvh;opacity:0;transition:opacity .4s linear}
+/* on touch screens the canvas scrolls with the page; see OVER in glass.js */
+.touch body{position:relative}
+.touch .sea{position:absolute;inset:0;height:auto;overflow:hidden;overflow:clip}
+.touch .map{height:calc(100vh + 240px);height:calc(100lvh + 240px);will-change:transform}
 .gl .map{opacity:1}
 body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/still.webp) 60% 50%/cover #0B3A43}
 @view-transition{navigation:auto}
@@ -332,4 +337,4 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
   .challenge .row{grid-template-columns:minmax(0,1fr)}
 }
 @media(prefers-reduced-motion:reduce){::view-transition-new(root){animation:none!important}html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
-@media print{.map,.bar,.toc,.grip,.post-nav{display:none}.sheet{box-shadow:none;display:block;max-width:none}body{background:#fff}}
+@media print{.sea,.bar,.toc,.grip,.post-nav{display:none}.sheet{box-shadow:none;display:block;max-width:none}body{background:#fff}}

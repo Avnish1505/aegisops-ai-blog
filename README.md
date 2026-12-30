@@ -31,5 +31,8 @@ plain map and the verified numbers. Without WebGL2 the page uses `assets/map/sti
 The city is painted once into a texture at load and only sampled after that. Mouse-wheel scrolling runs in
 the same frame as the drawing (`smoothWheel`), so the glass does not trail behind the text.
 
+On touch screens the canvas scrolls with the page (`OVER`), so the drawing cannot trail behind a finger. On a slow
+device the page first draws fewer pixels, then drops the water, and remembers that for the visit.
+
 Preview locally with `jekyll serve`. The page loads its images and data over HTTP, so opening the
 built files from disk shows only the fallback.
