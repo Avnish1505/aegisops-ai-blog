@@ -1,7 +1,7 @@
 ---
 title: "What changed after Phase 3"
 date: 2026-09-24 21:00:00 +0530
-map: ".70,.40"
+design: panes
 description: "The greedy allocator, the 0–100 grid and the gate that trusted the model are gone. What replaced them over four milestones, where the evidence for each change lives, and what is still missing."
 ---
 # What changed after Phase 3
@@ -63,6 +63,7 @@ person approves or rejects it with a reason code, and every step is appended to 
 | Identity | Role names as bearer tokens | JWTs with roles. The proposer cannot approve |
 | Record | An editable `AuditLog` table | Hash-chained events and replayable decisions |
 | Console | One page: scenario controls, the grid and results | Operations board, map, triage, plan review, audit and evals |
+{: .then-now}
 
 ## M1: stop trusting the model
 

@@ -24,7 +24,10 @@ button{font:inherit;color:inherit}
 .skip:focus{top:1rem}
 
 /* the map: a still picture until the renderer is ready */
-.map{position:fixed;inset:0;width:100%;height:100vh;height:100lvh;z-index:-1;background:url(../map/still.webp) 60% 50%/cover #0B3A43}
+.map{position:fixed;inset:0;width:100%;height:100vh;height:100lvh;z-index:-1;opacity:0;transition:opacity .4s linear}
+.gl .map{opacity:1}
+body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/still.webp) 60% 50%/cover #0B3A43}
+@view-transition{navigation:auto}
 
 /* a pane of glass. With .gl-panes the renderer draws it, so the CSS version steps aside */
 .pane{position:relative;border-radius:26px;background:rgba(243,252,250,.82);-webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5);
@@ -209,6 +212,51 @@ button{font:inherit;color:inherit}
 .post-nav a:hover{background:var(--ink);color:#fff}
 .post-nav small{display:block;font-size:.95rem;font-weight:500;opacity:.8}
 
+/* ---------- posts with design: panes ---------- */
+.wipe{position:relative;min-height:100vh;min-height:100svh;padding:6rem var(--gut) clamp(1.4rem,3.6vh,2.6rem);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,23rem);gap:2rem;align-items:end;overflow:hidden}
+.wipe #title-slot{font-size:min(10vw,21svh,176px);height:1.95em}
+.wipe h1{font-size:1em;line-height:.9;letter-spacing:-.035em;color:#fff;max-width:6.600em;text-wrap:wrap}
+.gl .wipe h1{color:transparent;user-select:none}
+.wipe-pane{padding:1.6rem 1.8rem;font-size:1.0625rem;line-height:1.46;z-index:3}
+.wipe-pane .when{margin:.9rem 0 .35rem}
+.wipe-pane .gl-only{font-weight:650}
+.gl .wipe-pane .gl-only{display:block}
+.seam{position:absolute;z-index:2;top:0;bottom:0;left:-32px;width:64px;cursor:ew-resize;touch-action:pan-y}
+.seam svg{position:absolute;left:8px;top:41%;width:48px;height:48px;filter:drop-shadow(0 4px 10px rgba(3,30,37,.45))}
+.seam circle{fill:#fff}.seam path{fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.seam:focus-visible{outline:0;box-shadow:none}.seam:focus-visible circle{stroke:var(--rose);stroke-width:4}
+.is-panes .sheet{display:block;background:none;box-shadow:none;border-radius:0;max-width:84rem;padding:clamp(1.25rem,3vw,2.250rem) var(--gut) clamp(3rem,8vh,6rem);margin-bottom:0}
+.is-panes .prose{display:grid;gap:clamp(1.25rem,3vw,2.250rem);max-width:none}
+.is-panes .prose>*{margin:0}
+.part{display:grid;grid-template-columns:minmax(0,19rem) minmax(0,1fr);gap:1.25rem clamp(2rem,4.500vw,4.500rem);padding:clamp(1.5rem,3.600vw,3.400rem)}
+.part.is-intro{font-size:1.32rem;line-height:1.5}.part.is-intro .part-body{grid-column:1/-1;max-width:56rem}
+.prose .part h2{font-size:clamp(1.9rem,3.200vw,2.900rem);line-height:1;margin:0;align-self:start;position:sticky;top:96px}
+.part-body>*{max-width:46rem}
+.part-body>*+*{margin-top:1.15rem}
+.part-body>h2+*{margin-top:0}
+.is-panes .part-body>.table-wrap,.is-panes .part-body>.shot,.is-panes .part-body>.code-wrap{max-width:none;margin-block:1.75rem}
+.is-panes .part code{background:rgba(255,255,255,.75)}
+.is-panes .part pre code{background:none}
+.is-panes .mermaid-wrap{background:rgba(255,255,255,.6);max-width:none;margin-block:1.5rem}
+.is-panes .table-wrap{background:#fff;box-shadow:none}
+/* August is yellow in the header, so it is yellow here */
+.prose .then-now th:nth-child(2),.then-now td:nth-child(2){background:var(--signal);color:var(--ink)}
+.then-now td:nth-child(2){border-top-color:rgba(6,43,49,.18)}
+.then-now td:nth-child(3){font-weight:600}
+.is-panes .post-nav{max-width:none;margin-top:clamp(1.25rem,3vw,2.250rem);grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))}
+.is-panes .post-nav a{background:rgba(251,254,253,.94)}
+.is-panes .post-nav a:hover{background:var(--ink)}
+@media(min-width:1021px){
+  .is-panes .toc{position:fixed;z-index:19;top:.8rem;left:50%;transform:translateX(-50%);width:min(23rem,calc(100vw - 42rem))}
+  .is-panes .toc-inner{position:static;max-height:none;overflow:visible;padding:0}
+  .is-panes .toc-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:46px;border:0;border-radius:99px;background:var(--ink);color:#fff;padding:0 1.3rem;font-weight:600;cursor:pointer}
+  .is-panes .toc-toggle span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .is-panes .toc-toggle::after{content:"";flex:none;width:9px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-3px,-3px);margin-left:1rem}
+  .is-panes .toc.is-open .toc-toggle::after{transform:rotate(225deg)}
+  .is-panes .toc ul{display:none;margin-top:8px;background:#fff;border-radius:20px;padding:.6rem;box-shadow:0 14px 40px rgba(3,30,37,.35)}
+  .is-panes .toc.is-open ul{display:block}
+}
+
 @media(max-width:1020px){
   .sheet{grid-template-columns:minmax(0,1fr);border-radius:22px 22px 0 0;margin-bottom:0}
   .post-nav{grid-column:1}
@@ -233,6 +281,11 @@ button{font:inherit;color:inherit}
   .say p{font-size:15vw}
   .slab,.slab:nth-child(2),.slab.is-archived{grid-column:1/-1;margin-top:0}
   .break-head,.path,.foot{grid-template-columns:minmax(0,1fr)}
+  .wipe{grid-template-columns:minmax(0,1fr);align-content:end;gap:1rem}
+  .wipe #title-slot{font-size:min(14.400vw,18svh)}
+  .part{grid-template-columns:minmax(0,1fr)}
+  .prose .part h2{position:static}
+  .part.is-intro{font-size:1.15rem}
   .stack{height:27rem;order:-1}
   .stack div{width:min(17rem,70%);font-size:1.3rem;padding:.8rem 1rem;transform:translate(-50%,-50%) translateY(calc((var(--n) - 2.500)*3rem*-1 - var(--up))) rotateX(60deg) rotateZ(-34deg)}
 }
@@ -246,6 +299,13 @@ button{font:inherit;color:inherit}
   .change{grid-template-columns:minmax(0,1fr)}
   .gaps dl{grid-template-columns:minmax(0,1fr)}
   .prose{font-size:1.125rem}
+  .prose .then-now,.then-now tbody,.then-now tr,.then-now td{display:block}
+  .then-now thead{display:none}
+  .prose .then-now td{border:0;padding:.6rem 1rem}
+  .prose .then-now td:first-child{background:var(--ink);color:#fff}
+  .prose .then-now td:nth-child(2)::before,.prose .then-now td:nth-child(3)::before{display:block;font-size:.95rem;font-weight:600;color:var(--ink-2)}
+  .prose .then-now td:nth-child(2)::before{content:"August"}
+  .prose .then-now td:nth-child(3)::before{content:"Now"}
   .challenge .row{grid-template-columns:minmax(0,1fr)}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
