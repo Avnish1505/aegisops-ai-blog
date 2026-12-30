@@ -79,6 +79,8 @@ uniform float uBreak;       // seconds since the sheet broke, 0 while it is whol
 uniform float uGate;        // 1 on the gate page
 uniform float uFogged;      // 1 for the fogged window
 uniform float uEnd;         // bottom of the header on screen
+uniform float uFlood;       // 1 where the page lies under water (home)
+uniform sampler2D uPond;    // height of that water, from POND
 uniform sampler2D uFog;     // where the window has been wiped
 uniform vec3 uRod;          // seam x, half width, bottom edge; half width 0 for none
 uniform vec4 uPane[8];      // centre x,y and half size
@@ -141,6 +143,23 @@ vec3 rod(vec2 p){
   c*=1.-.45*smoothstep(.80,1.,abs(t));
   c+=vec3(1)*(.90*exp(-pow((t+.52)*8.5,2.))+.30*exp(-pow((t+.20)*18.,2.)));
   c+=vec3(.72,1.,.94)*.50*exp(-pow((t-.74)*9.,2.));
+  return c;
+}
+// the city and the headline seen through moving water
+vec3 flooded(vec2 p){
+  vec2 px=1./vec2(textureSize(uPond,0)),uv=p/uRes;
+  float h=textureLod(uPond,uv,0.).r;
+  vec2 g=vec2(textureLod(uPond,uv+vec2(px.x,0.),0.).r-textureLod(uPond,uv-vec2(px.x,0.),0.).r,
+              textureLod(uPond,uv+vec2(0.,px.y),0.).r-textureLod(uPond,uv-vec2(0.,px.y),0.).r);
+  if(dot(g,g)<4e-6)return world(p,0.);              // still water: nothing to bend
+  g=clamp(g,-.7,.7);
+  vec2 off=g*clamp(uRes.x*.055,24.,72.);         // gentler where the headline is small
+  vec3 c=world(p+off,0.);
+  if(dot(g,g)>.004){c.r=world(p+off*1.10,0.).r;c.b=world(p+off*.90,0.).b;} // colours split only on steep waves
+  float slope=dot(g,vec2(-.55,-.835));              // facing the light, or away from it
+  c*=1.+clamp(slope*1.5,-.55,.5);
+  c+=vec3(.80,1.,.98)*smoothstep(.10,.42,slope)*.65;
+  c+=vec3(.35,.75,.75)*smoothstep(.03,.30,h)*.14;   // light gathers under the crests
   return c;
 }
 // one lane of raindrops running down a window. Returns the drop's lens offset, its presence and its cleared trail
@@ -236,7 +255,7 @@ void main(){
       float side=abs(p.x-uRod.x);
       if(uRod.y>0.&&side<uRod.y&&p.y<uRod.z)c=rod(p);
       else{
-        c=uFogged>0.&&p.y<uEnd?window(p):world(p,0.);
+        c=uFogged>0.&&p.y<uEnd?window(p):uFlood>0.?flooded(p):world(p,0.);
         if(uRod.y>0.&&p.y<uRod.z){
           c*=1.-.42*exp(-(side-uRod.y)/(p.x>uRod.x?26.:9.));
           c+=vec3(.55,.95,.88)*(p.x>uRod.x?.55:0.)*exp(-pow((side-uRod.y*1.7)/7.,2.));
@@ -296,6 +315,26 @@ void main(){
   o=vec4(c,1.);
 }`;
 
+  /* The homepage's water: a wave equation on a coarse grid. Red is the height now, green the height
+     one step ago. It is worked out on the GPU and moves with the page when that scrolls. */
+  var POND = `#version 300 es
+precision highp float;
+uniform sampler2D uPond;
+uniform vec2 uGrid;
+uniform float uShift;
+uniform int uDrops;
+uniform vec4 uDrop[10];     // x, y, radius in cells, and how hard it lands
+out vec4 o;
+void main(){
+  vec2 q=1./uGrid,uv=gl_FragCoord.xy*q+vec2(0.,uShift);
+  #define T(x,y) textureLod(uPond,uv+vec2(x,y)*q,0.).r
+  vec2 s=textureLod(uPond,uv,0.).rg;
+  float around=.2*(T(1.,0.)+T(-1.,0.)+T(0.,1.)+T(0.,-1.))+.05*(T(1.,1.)+T(-1.,1.)+T(1.,-1.)+T(-1.,-1.));
+  float h=(s.r+(s.r-s.g)*.991+1.25*(around-s.r))*.9975;
+  for(int i=0;i<10;i++){if(i>=uDrops)break;vec2 d=(gl_FragCoord.xy-uDrop[i].xy)/uDrop[i].z;h+=uDrop[i].w*exp(-dot(d,d));}
+  o=vec4(clamp(h,-3.,3.),s.r,0.,1.);
+}`;
+
   function shader(type, src) {
     var s = gl.createShader(type);
     gl.shaderSource(s, src); gl.compileShader(s);
@@ -312,7 +351,7 @@ void main(){
   var prog, painter, breaker = null, U = {}, V = {};
   try { prog = program(FRAG); painter = program(CITY); if (isGate) breaker = program(SHARD_FRAG, SHARD_VERT); } catch (e) { console.error(e); root.classList.add("no-gl"); return; }
   gl.useProgram(prog);
-  var NAMES = ["uBreak", "uGate", "uFogged", "uEnd", "uFog", "uHit", "uRes", "uScale", "uCam", "uZoom", "uTime", "uLayerY", "uLayerH", "uLens", "uRod", "uPane", "uPanes",
+  var NAMES = ["uFlood", "uPond", "uBreak", "uGate", "uFogged", "uEnd", "uFog", "uHit", "uRes", "uScale", "uCam", "uZoom", "uTime", "uLayerY", "uLayerH", "uLens", "uRod", "uPane", "uPanes",
     "uCity", "uBase", "uRoads", "uWater", "uVeg", "uClaim", "uTruth"];
   NAMES.forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); if (breaker) V[n] = gl.getUniformLocation(breaker, n); });
   var screenArray = gl.createVertexArray(); gl.bindVertexArray(screenArray);
@@ -340,7 +379,7 @@ void main(){
   makeTexture("uRoads", 0, gl.MIRRORED_REPEAT); makeTexture("uWater", 1, gl.MIRRORED_REPEAT);
   makeTexture("uVeg", 2, gl.MIRRORED_REPEAT);
   makeTexture("uClaim", 3, gl.CLAMP_TO_EDGE); makeTexture("uTruth", 4, gl.CLAMP_TO_EDGE);
-  makeTexture("uCity", 5, gl.MIRRORED_REPEAT); makeTexture("uFog", 6, gl.CLAMP_TO_EDGE);
+  makeTexture("uCity", 5, gl.MIRRORED_REPEAT); makeTexture("uFog", 6, gl.CLAMP_TO_EDGE); makeTexture("uPond", 7, gl.CLAMP_TO_EDGE);
 
   var citySize = Math.min(fine ? 4096 : 2048, gl.getParameter(gl.MAX_TEXTURE_SIZE));
   function paintCity() {
@@ -722,6 +761,69 @@ void main(){
     });
   }
 
+  /* ---------- the water on the homepage ---------- */
+  var pond = { on: false, prog: null, tex: [], fb: [], w: 0, h: 0, cell: 3, drops: [], owed: 0, top: 0, until: 0, rain: 0, at: null };
+  function setupPond() {
+    if (!isHome || still) return;
+    if (!pond.prog) {
+      if (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) return;
+      try { pond.prog = program(POND); } catch (e) { console.error(e); return; }
+      ["uPond", "uGrid", "uShift", "uDrops", "uDrop"].forEach(function (n) { pond[n] = gl.getUniformLocation(pond.prog, n); });
+    }
+    if (pond.dropped) return;
+    var size = [W, H] + ""; if (pond.on && pond.size === size) return;   // same page, new resolution: keep the waves
+    pond.size = size; pond.cell = Math.max(2.6, W / 520); pond.w = Math.round(W / pond.cell); pond.h = Math.round(H / pond.cell);
+    gl.activeTexture(gl.TEXTURE7);
+    for (var i = 0; i < 2; i++) {
+      pond.tex[i] = pond.tex[i] || gl.createTexture(); pond.fb[i] = pond.fb[i] || gl.createFramebuffer();
+      gl.bindTexture(gl.TEXTURE_2D, pond.tex[i]);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, pond.w, pond.h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]
+        .forEach(function (k) { gl.texParameteri(gl.TEXTURE_2D, k[0], k[1]); });
+      gl.bindFramebuffer(gl.FRAMEBUFFER, pond.fb[i]);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pond.tex[i], 0);
+      pond.on = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      if (pond.on) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (!pond.on) return;
+    }
+    pond.top = scrollY;
+    if (!pond.greeted) { pond.greeted = true; splash(W * .40, H * .30, Math.min(34, W * .06), W < 760 ? 1 : 1.5); }
+  }
+  // x, y and radius in screen pixels
+  function splash(x, y, r, force) {
+    if (!pond.on || pond.drops.length > 40) return;
+    pond.drops.push([x / pond.cell, y / pond.cell, r / pond.cell, force]); pond.until = performance.now() + 3200; ask();
+  }
+  function flow(dt, top) {
+    if (top < heroH && (pond.rain -= dt) < 0) {
+      pond.rain = 140 + Math.random() * 420;
+      splash(Math.random() * W, Math.random() * H, 5 + Math.random() * 5, -(.4 + Math.random() * .6));
+    }
+    pond.owed = Math.min(pond.owed + dt, 50);
+    var steps = Math.min(dt > 30 ? 3 : 6, Math.floor(pond.owed / 8.33)), shift = (top - pond.top) / H; if (!steps) return;
+    pond.owed -= steps * 8.33; pond.top = top;
+    gl.useProgram(pond.prog); gl.viewport(0, 0, pond.w, pond.h); gl.activeTexture(gl.TEXTURE7);
+    gl.uniform1i(pond.uPond, 7); gl.uniform2f(pond.uGrid, pond.w, pond.h);
+    for (var i = 0; i < steps; i++) {
+      var some = pond.drops.splice(0, 10), flat = new Float32Array(40); some.forEach(function (d, k) { flat.set(d, k * 4); });
+      gl.uniform1f(pond.uShift, i ? 0 : shift); gl.uniform1i(pond.uDrops, some.length); gl.uniform4fv(pond.uDrop, flat);
+      gl.bindTexture(gl.TEXTURE_2D, pond.tex[0]); gl.bindFramebuffer(gl.FRAMEBUFFER, pond.fb[1]);
+      gl.drawArrays(gl.TRIANGLES, 0, 3); pond.tex.reverse(); pond.fb.reverse();
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, pond.tex[0]);
+    gl.viewport(0, 0, canvas.width, canvas.height); gl.useProgram(prog);
+  }
+  if (isHome) {
+    addEventListener("pointermove", function (e) {
+      var a = pond.at, b = pond.at = [e.clientX, e.clientY]; if (!a) return;
+      var far = Math.hypot(b[0] - a[0], b[1] - a[1]), under = scrollY + e.clientY < heroH && e.pointerType === "mouse";
+      // in the header the glass follows the pointer and makes the waves itself
+      if (far > 3 && !under) splash(b[0], b[1], 13, -Math.min(.42, far * .014));
+    }, { passive: true });
+    addEventListener("pointerdown", function (e) { pond.at = [e.clientX, e.clientY]; splash(e.clientX, e.clientY, Math.min(e.clientY + scrollY < heroH ? 46 : 26, W * .06), W < 760 ? -1.3 : -1.9); }, { passive: true });
+  }
+
   /* ---------- the lens ---------- */
   var lens = { x: -999, y: -999, r: 0, tx: 0, ty: 0, held: false, touched: false };
   function lensRadius() { return Math.max(74, Math.min(178, W * .118, heroH * .21)); }
@@ -799,13 +901,22 @@ void main(){
       scrollTo({ top: glide.y, behavior: "instant" });
     }
     var top = scrollY, heroSeen = top < heroH;
-    var moving = Math.abs(lens.tx - lens.x) + Math.abs(lens.ty - lens.y) + Math.abs(rod.to - rod.x) > .3 || glide.on || (sheet.dir > 0 ? sheet.t < 3 : sheet.t > 0);
+    var moving = Math.abs(lens.tx - lens.x) + Math.abs(lens.ty - lens.y) + Math.abs(rod.to - rod.x) > .3 || glide.on || (sheet.dir > 0 ? sheet.t < 3 : sheet.t > 0) || now < pond.until;
     // between movements the water only needs about 30 frames a second
     if (now > awake && !moving && dt < 30) { ask(); return; }
     last = now;
     if (!still) clock += dt / 1000;
     var ease = still ? 1 : 1 - Math.pow(.0009, dt / 1000 * (lens.touched ? 1.7 : .55));
-    lens.x += (lens.tx - lens.x) * ease; lens.y += (lens.ty - lens.y) * ease;
+    var lx = (lens.tx - lens.x) * ease, ly = (lens.ty - lens.y) * ease, run = Math.hypot(lx, ly);
+    lens.x += lx; lens.y += ly;
+    if (pond.on && heroSeen) {
+      // the glass sits in the water: it piles waves up in front and leaves a hollow behind
+      if (run > .8) {
+        var push = Math.min(.30, run * .013), ux = lx / run * lens.r * .92, uy = ly / run * lens.r * .92;
+        splash(lens.x + ux, lens.y - top + uy, lens.r * .34, push); splash(lens.x - ux, lens.y - top - uy, lens.r * .34, -push);
+      }
+    }
+    if (pond.on) flow(dt, top);
 
     rod.x += (rod.to - rod.x) * (still || rod.held ? 1 : 1 - Math.pow(.16, dt / 1000));
 
@@ -828,7 +939,7 @@ void main(){
       gl.uniform3f(L.uRod, rod.x, isWipe && heroSeen ? rod.w : 0, heroH - top);
       gl.uniform4fv(L.uPane, panes); gl.uniform1i(L.uPanes, n);
       gl.uniform1f(L.uBreak, heroSeen ? sheet.t : 0); gl.uniform1f(L.uGate, isGate ? 1 : 0); gl.uniform1f(L.uFogged, isFog && heroSeen ? 1 : 0);
-      gl.uniform1f(L.uEnd, heroH - top); gl.uniform2f(L.uHit, sheet.hit[0], sheet.hit[1]);
+      gl.uniform1f(L.uFlood, pond.on ? 1 : 0); gl.uniform1f(L.uEnd, heroH - top); gl.uniform2f(L.uHit, sheet.hit[0], sheet.hit[1]);
     }
     gl.useProgram(prog); set(U); gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (breaker && sheet.t > 0 && heroSeen) {
@@ -841,20 +952,24 @@ void main(){
     if (seam && isWipe) seam.style.transform = "translateX(" + rod.x + "px)";
 
     // step the resolution down once or twice on a slow GPU
-    if (now < awake + 2000 && dt > 5) { frames++; if (dt > 34) slow++; }
+    if ((moving || now < awake) && dt > 5) { frames++; if (dt > 34) slow++; }
     if (frames >= 40) {
-      if (slow > 24 && quality > .8) { quality = quality > 1.25 ? 1 : .75; resize(); }
+      if (slow > 24) {
+        if (quality > 1.25) { quality = 1; resize(); }
+        else if (pond.on) { pond.on = false; pond.dropped = true; }   // no water is better than a slow page
+        else if (quality > .8) { quality = .75; resize(); }
+      }
       frames = slow = 0;
     }
     if (moving || now < awake || (!still && heroSeen && !document.hidden)) ask();
   }
-  function resize() { measure(); measurePanes(); drawLayers(); drawWipe(); drawGate(); drawFog(); setupLens(); setupRod(); wake(); }
+  function resize() { measure(); measurePanes(); drawLayers(); drawWipe(); drawGate(); drawFog(); setupPond(); setupLens(); setupRod(); wake(); }
 
   var timer = 0, seenW = 0;
   addEventListener("scroll", wake, { passive: true });
   addEventListener("resize", function () {
     // phones resize when the address bar hides; only a new width matters there
-    if (!fine && root.clientWidth === seenW) return;
+    if (!ready || (!fine && root.clientWidth === seenW)) return;
     seenW = root.clientWidth; clearTimeout(timer); timer = setTimeout(resize, 90);
   });
   document.addEventListener("visibilitychange", wake);

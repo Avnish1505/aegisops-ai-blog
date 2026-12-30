@@ -17,6 +17,8 @@ plain map and the verified numbers. Without WebGL2 the page uses `assets/map/sti
 
 - `assets/css/glass.css`: all styles. `assets/js/home.js`: the homepage. `assets/js/post.js`: posts.
 - A post can set `map: "x,y"` (0 to 1) in its front matter to choose the part of the city behind its title.
+- The homepage lies under water: a small wave simulation on the GPU (`POND` and `flow`) bends the map and the
+  headline. The lens, the pointer, clicks and random raindrops make the waves. It is off with reduced motion.
 - `design: panes` in the front matter gives a post one pane of glass per section, and `scene` picks its header:
   `wipe` (a glass rod between August's grid and the current map), `gate` (a sheet of glass that breaks
   and mends) or `fog` (August's grid behind a rainy window that can be wiped). `wipe` and `gate` draw
