@@ -1,23 +1,23 @@
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
 <script>
   document.addEventListener("DOMContentLoaded", function () {
+    if (!window.mermaid) return;
+    // Posts carry their own diagram colours; these are the same roles in this site's palette.
+    var SWAP = { "#F4DCCF": "#FFDDE3", "#B5563B": "#C8143C", "#E3E9D9": "#FFF2B0", "#788C5D": "#B58A00", "#F0EEE6": "#D9F1F2",
+      "#8A877D": "#6F9297", "#141413": "#062B31", "#5E5D59": "#3B5F66" };
     document.querySelectorAll(".language-mermaid").forEach(function (el) {
       var codeEl = el.querySelector("code") || el;
-      var graphDefinition = codeEl.textContent;
-
+      var text = codeEl.textContent.replace(/Helvetica Neue, Arial, sans-serif/, "Anek, Helvetica Neue, Arial, sans-serif")
+        .replace(/#[0-9A-Fa-f]{6}/g, function (c) { return SWAP[c.toUpperCase()] || c; });
       var container = document.createElement("div");
       container.className = "mermaid";
-      container.textContent = graphDefinition;
-
+      container.textContent = text;
       var wrap = document.createElement("div");
-      wrap.style.overflowX = "auto";
+      wrap.className = "mermaid-wrap";
       wrap.appendChild(container);
-
-      var target = el.closest(".highlighter-rouge") || el;
-      target.replaceWith(wrap);
+      (el.closest(".highlighter-rouge") || el.closest("pre") || el).replaceWith(wrap);
     });
-
     mermaid.initialize({ startOnLoad: false, theme: "default" });
-    mermaid.run();
+    (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () { mermaid.run(); });
   });
 </script>

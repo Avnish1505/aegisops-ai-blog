@@ -16,12 +16,12 @@
   }
   function level(el) { var m = /^H([1-6])$/.exec(el.tagName); return m ? +m[1] : 9; }
 
-  /* 1. Move the article H1 into the hero so the title is not shown twice */
+  /* 1. Move the article H1 onto the glass so the title is not shown twice */
   var h1 = prose.querySelector("h1");
-  var heroText = document.getElementById("hero-text");
-  if (h1 && heroText) {
-    h1.classList.add("hero-title");
-    heroText.insertBefore(h1, heroText.querySelector(".hero-meta"));
+  var titleSlot = document.getElementById("title-slot");
+  if (h1 && titleSlot) {
+    if (h1.textContent.length > 45) h1.classList.add("is-long");
+    titleSlot.appendChild(h1);
   }
 
   /* 2. Reading time */
@@ -42,9 +42,6 @@
       var img = new Image(); img.src = BASE + name + ".svg"; img.alt = label || ""; fig.appendChild(img);
     });
   }
-  var heroArt = document.querySelector(".hero-art");
-  if (heroArt) loadInto(heroArt, "hero");
-
   var PLACEMENTS = [
     { name: "third-path", tag: "h2", text: "Motivation", where: "end" },
     { name: "data-flow", tag: "h2", text: "Data Flow", where: "afterFirst" },
@@ -137,6 +134,7 @@
 
   /* 6. Code blocks: wrapper and copy button */
   prose.querySelectorAll("pre").forEach(function (pre) {
+    if (pre.querySelector(".language-mermaid")) return;
     var outer = pre.closest(".highlighter-rouge") || pre;
     if (outer.parentElement.classList.contains("code-wrap")) return;
     var w = document.createElement("div"); w.className = "code-wrap";
@@ -151,6 +149,11 @@
       }).catch(function () { b.textContent = "Select and copy"; });
     });
     w.appendChild(b);
+  });
+
+  /* wide code and tables scroll sideways, so the keyboard has to be able to reach them */
+  prose.querySelectorAll("pre, .table-wrap").forEach(function (el) {
+    if (el.scrollWidth > el.clientWidth + 1) el.tabIndex = 0;
   });
 
   /* 7. Table of contents from H2s */
@@ -174,18 +177,11 @@
     });
   }
 
-  /* 8. Scroll: progress bar, active section, top bar border */
-  var bar = document.querySelector(".progress span");
-  var topbar = document.querySelector(".topbar");
+  /* 8. Mark the section being read */
   var ticking = false;
   function onScroll() {
-    var doc = document.documentElement;
-    var max = doc.scrollHeight - window.innerHeight;
-    var y = window.scrollY || doc.scrollTop;
-    if (bar) bar.style.transform = "scaleX(" + (max > 0 ? Math.min(1, y / max) : 0) + ")";
-    if (topbar) topbar.classList.toggle("is-scrolled", y > 8);
     var current = -1;
-    for (var i = 0; i < h2s.length; i++) { if (h2s[i].getBoundingClientRect().top < 140) current = i; else break; }
+    for (var i = 0; i < h2s.length; i++) { if (h2s[i].getBoundingClientRect().top < 150) current = i; else break; }
     links.forEach(function (a, i) { a.classList.toggle("is-active", i === current); });
     var toggleLabel = document.querySelector(".toc-toggle span");
     if (toggleLabel) toggleLabel.textContent = current >= 0 ? h2s[current].textContent.trim() : "Contents";

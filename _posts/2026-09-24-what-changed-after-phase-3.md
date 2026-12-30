@@ -1,6 +1,7 @@
 ---
 title: "What changed after Phase 3"
 date: 2026-09-24 21:00:00 +0530
+map: ".70,.40"
 description: "The greedy allocator, the 0–100 grid and the gate that trusted the model are gone. What replaced them over four milestones, where the evidence for each change lives, and what is still missing."
 ---
 # What changed after Phase 3
