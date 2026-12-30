@@ -1,6 +1,8 @@
 ---
 title: "The gate that trusted the model"
 date: 2026-09-24 20:00:00 +0530
+design: panes
+scene: gate
 description: "The first safety gate checked a lot, but it passed the model's travel times through untouched and filled missing citations with every retrieved document. How it was replaced by a verifier that believes nothing, and how often that verifier catches what it claims to."
 ---
 # The gate that trusted the model

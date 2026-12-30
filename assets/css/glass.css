@@ -28,6 +28,9 @@ button{font:inherit;color:inherit}
 .gl .map{opacity:1}
 body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/still.webp) 60% 50%/cover #0B3A43}
 @view-transition{navigation:auto}
+::view-transition-old(root){animation:none}
+::view-transition-new(root){animation:open .75s cubic-bezier(.3,0,.1,1);mix-blend-mode:normal}
+@keyframes open{from{clip-path:circle(0 at var(--at,50% 40%))}to{clip-path:circle(150vmax at var(--at,50% 40%))}}
 
 /* a pane of glass. With .gl-panes the renderer draws it, so the CSS version steps aside */
 .pane{position:relative;border-radius:26px;background:rgba(243,252,250,.82);-webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5);
@@ -56,7 +59,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
 .hero-pane h1{font-size:1.75rem;margin-bottom:.7rem}
 .hero-pane p{font-size:1.0625rem;line-height:1.46}
 .hero-pane .try{margin-top:.8rem;font-weight:650}
-.gl-only{display:none}.gl .gl-only{display:inline}
+.gl-only{display:none}.gl-text .gl-only{display:inline}
 .touch-only{display:none}
 @media not all and (hover:hover) and (pointer:fine){.touch-only{display:inline}.fine-only{display:none}}
 .grip{position:absolute;left:0;top:0;border:0;padding:0;background:none;border-radius:50%;cursor:grab;touch-action:none;z-index:1}
@@ -102,6 +105,11 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
 .change>div+div{background:var(--signal)}
 .change small{display:block;font-size:.95rem;font-weight:600;color:var(--ink-2)}
 .change b{display:block;font-size:1.25rem;line-height:1.2;font-weight:650;overflow-wrap:anywhere;margin-top:.15rem}
+.change>div{position:relative;overflow:hidden}
+.crack{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.crack path{fill:none;stroke:var(--ink);stroke-width:1.400;opacity:.55;stroke-dasharray:1;stroke-dashoffset:0;animation:crack .32s cubic-bezier(.1,.7,.2,1) backwards}
+.crack path+path{animation-delay:.09s;opacity:.35}
+@keyframes crack{from{stroke-dashoffset:1}}
 .change.is-clean{grid-template-columns:1fr}
 .verdict{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem 1rem;margin:1.35rem 0 1rem}
 .verdict b{font-size:clamp(1.9rem,3.400vw,2.750rem);line-height:1;letter-spacing:-.03em}
@@ -217,10 +225,19 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
 .wipe #title-slot{font-size:min(10vw,21svh,176px);height:1.95em}
 .wipe h1{font-size:1em;line-height:.9;letter-spacing:-.035em;color:#fff;max-width:6.600em;text-wrap:wrap}
 .gl .wipe h1{color:transparent;user-select:none}
+.scene-gate{cursor:pointer}.scene-gate .wipe-pane{cursor:auto}
+.scene-gate #title-slot{font-size:min(7.6vw,17svh,140px)}
+.scene-gate h1{max-width:9em}
+.wipe.scene-fog #title-slot{font-size:clamp(2.200rem,min(5.200vw,8.500svh),5.500rem);height:auto}
+.wipe.scene-fog h1{line-height:.96;max-width:13em}
+.gl .wipe.scene-fog h1{color:var(--ink)}
+.scene-fog{touch-action:pan-y}
+.smash{min-height:46px;border:0;border-radius:99px;background:var(--rose);color:#fff;font-weight:700;padding:0 1.4rem;cursor:pointer;margin-top:.3rem}
+.smash:hover{background:var(--rose-deep)}
 .wipe-pane{padding:1.6rem 1.8rem;font-size:1.0625rem;line-height:1.46;z-index:3}
 .wipe-pane .when{margin:.9rem 0 .35rem}
 .wipe-pane .gl-only{font-weight:650}
-.gl .wipe-pane .gl-only{display:block}
+.gl-text .wipe-pane .gl-only{display:block}
 .seam{position:absolute;z-index:2;top:0;bottom:0;left:-32px;width:64px;cursor:ew-resize;touch-action:pan-y}
 .seam svg{position:absolute;left:8px;top:41%;width:48px;height:48px;filter:drop-shadow(0 4px 10px rgba(3,30,37,.45))}
 .seam circle{fill:#fff}.seam path{fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
@@ -237,6 +254,10 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
 .is-panes .part-body>.table-wrap,.is-panes .part-body>.shot,.is-panes .part-body>.code-wrap{max-width:none;margin-block:1.75rem}
 .is-panes .part code{background:rgba(255,255,255,.75)}
 .is-panes .part pre code{background:none}
+.is-panes .part :is(.illus,.challenge,.status-pending){background:rgba(255,255,255,.62);max-width:none}
+.is-panes .part .diagram{max-width:none}
+.is-panes .part-body>:is(.illus,.diagram,.challenge){margin-block:1.75rem}
+.is-panes .challenge code{background:#fff}
 .is-panes .mermaid-wrap{background:rgba(255,255,255,.6);max-width:none;margin-block:1.5rem}
 .is-panes .table-wrap{background:#fff;box-shadow:none}
 /* August is yellow in the header, so it is yellow here */
@@ -253,7 +274,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
   .is-panes .toc-toggle span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .is-panes .toc-toggle::after{content:"";flex:none;width:9px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-3px,-3px);margin-left:1rem}
   .is-panes .toc.is-open .toc-toggle::after{transform:rotate(225deg)}
-  .is-panes .toc ul{display:none;margin-top:8px;background:#fff;border-radius:20px;padding:.6rem;box-shadow:0 14px 40px rgba(3,30,37,.35)}
+  .is-panes .toc ul{display:none;margin-top:8px;background:#fff;border-radius:20px;padding:.6rem;box-shadow:0 14px 40px rgba(3,30,37,.35);max-height:calc(100vh - 100px);overflow:auto}
   .is-panes .toc.is-open ul{display:block}
 }
 
@@ -283,6 +304,8 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
   .break-head,.path,.foot{grid-template-columns:minmax(0,1fr)}
   .wipe{grid-template-columns:minmax(0,1fr);align-content:end;gap:1rem}
   .wipe #title-slot{font-size:min(14.400vw,18svh)}
+  .wipe.scene-gate #title-slot{font-size:min(10.600vw,16svh)}
+  .wipe.scene-fog #title-slot{font-size:clamp(1.7rem,7.600vw,3.500rem)}
   .part{grid-template-columns:minmax(0,1fr)}
   .prose .part h2{position:static}
   .part.is-intro{font-size:1.15rem}
@@ -308,5 +331,5 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
   .prose .then-now td:nth-child(3)::before{content:"Now"}
   .challenge .row{grid-template-columns:minmax(0,1fr)}
 }
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
+@media(prefers-reduced-motion:reduce){::view-transition-new(root){animation:none!important}html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
 @media print{.map,.bar,.toc,.grip,.post-nav{display:none}.sheet{box-shadow:none;display:block;max-width:none}body{background:#fff}}
