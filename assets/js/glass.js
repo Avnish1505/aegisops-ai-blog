@@ -1,10 +1,10 @@
 /* The map behind every page, and the glass on top of it.
  *
- * One WebGL2 canvas sits behind the page. It draws Lucknow twice: once in false-colour infrared
- * (vegetation red, water dark) and once as a plain map. The round lens shows the plain one, with
- * the verified numbers. Elements marked data-glass get a pane that bends and frosts the map.
+ * One WebGL2 canvas sits behind the page and draws Lucknow in false-colour infrared: vegetation red,
+ * water dark. Elements marked data-glass get a pane that bends and frosts it, and each header has a
+ * scene of its own: a rainy window, a sheet that breaks, or a rod between two worlds.
  *
- * Without WebGL2 the page keeps its still background, its CSS panes and the sentence as text.
+ * Without WebGL2 the page keeps its still background, its CSS panes and its titles as text.
  */
 (function () {
   "use strict";
@@ -15,9 +15,9 @@
   var hero = document.querySelector("[data-hero]");
   var kind = hero ? hero.dataset.hero : "";
   var isHome = kind === "home", isWipe = kind === "wipe", isGate = kind === "gate", isFog = kind === "fog";
+  var isMisted = isFog || isHome;
   var isScene = isHome || isWipe || isGate || isFog;   // headers with drawings that scroll with the page
   var seam = document.getElementById("seam");
-  var grip = document.getElementById("grip");
   var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var fine = matchMedia("(hover: hover) and (pointer: fine)").matches;
   var gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "high-performance" });
@@ -74,14 +74,11 @@ uniform float uScale;       // device px per css px
 uniform vec2 uCam;          // map position at the top-left of the screen
 uniform float uZoom;        // map units per css px
 uniform float uTime, uLayerY, uLayerH;
-uniform vec3 uLens;         // x, y, radius in css px
 uniform float uBreak;       // seconds since the sheet broke, 0 while it is whole (gate)
 uniform float uGate;        // 1 on the gate page
-uniform float uFogged;      // 1 for the fogged window
+uniform float uFogged;      // a misted window: 1 with August's grid behind it, 2 with the city
+uniform float uKeep;        // below this the mist stays, so the title on it can be read
 uniform float uEnd;         // bottom of the header on screen
-uniform float uFlood;       // 1 where the page lies under water (home)
-uniform sampler2D uPond;    // height of that water, from POND
-uniform vec2 uPondAt;       // how far the page has moved since, and how far we are between two steps
 uniform sampler2D uFog;     // where the window has been wiped
 uniform vec3 uRod;          // seam x, half width, bottom edge; half width 0 for none
 uniform vec4 uPane[8];      // centre x,y and half size
@@ -131,7 +128,7 @@ vec3 inside(vec2 p){
 // two worlds side by side: the drawing in uTruth left of the seam, the city right of it
 vec3 world(vec2 p,float lod){
   if(uBreak>0.&&p.y<uEnd)return inside(p);
-  if((uFogged>0.&&p.y<uEnd)||(uRod.y>0.&&p.x<uRod.x&&p.y<uRod.z)){vec4 l=layer(uTruth,p,lod);return l.rgb/max(l.a,.001);}
+  if((uFogged>0.&&uFogged<1.5&&p.y<uEnd)||(uRod.y>0.&&p.x<uRod.x&&p.y<uRod.z)){vec4 l=layer(uTruth,p,lod);return l.rgb/max(l.a,.001);}
   return outside(p,lod);
 }
 // a solid glass rod: like any cylinder lens it shows what is behind it the other way round
@@ -144,23 +141,6 @@ vec3 rod(vec2 p){
   c*=1.-.45*smoothstep(.80,1.,abs(t));
   c+=vec3(1)*(.90*exp(-pow((t+.52)*8.5,2.))+.30*exp(-pow((t+.20)*18.,2.)));
   c+=vec3(.72,1.,.94)*.50*exp(-pow((t-.74)*9.,2.));
-  return c;
-}
-float level(vec2 uv){vec2 h=textureLod(uPond,uv,0.).rg;return mix(h.g,h.r,uPondAt.y);}
-// the city and the headline seen through moving water
-vec3 flooded(vec2 p){
-  vec2 px=1./vec2(textureSize(uPond,0)),uv=p/uRes+vec2(0.,uPondAt.x);
-  float h=level(uv);
-  vec2 g=vec2(level(uv+vec2(px.x,0.))-level(uv-vec2(px.x,0.)),level(uv+vec2(0.,px.y))-level(uv-vec2(0.,px.y)));
-  if(dot(g,g)<4e-6)return world(p,0.);              // still water: nothing to bend
-  g*=.85/(1.+1.5*length(g));                         // steep waves flatten off instead of tearing the picture
-  vec2 off=g*clamp(uRes.x*.055,24.,72.);         // gentler where the headline is small
-  vec3 c=world(p+off,0.);
-  if(dot(g,g)>.004){c.r=world(p+off*1.10,0.).r;c.b=world(p+off*.90,0.).b;} // colours split only on steep waves
-  float slope=dot(g,vec2(-.55,-.835));              // facing the light, or away from it
-  c*=1.+clamp(slope*1.5,-.42,.4);
-  c+=vec3(.80,1.,.98)*smoothstep(.08,.44,slope)*.54;
-  c+=vec3(.35,.75,.75)*smoothstep(.03,.30,h)*.14;   // light gathers under the crests
   return c;
 }
 // one lane of raindrops running down a window. Returns the drop's lens offset, its presence and its cleared trail
@@ -186,18 +166,19 @@ vec4 beads(vec2 P,float s,float dry){
   vec2 d=(f-s*(.28+.44*vec2(a,b)))*vec2(1.,.86);
   return r>1.7&&length(d)<r?vec4(d/r,1.,0.):vec4(0);
 }
-// August's grid behind a misted window. Each raindrop is a lens, and shows the city of today
+// A misted window. Each raindrop on it is a lens, and shows the city of today
 vec3 window(vec2 p){
   vec2 P=p+vec2(0.,uLayerY);
   float wiped=textureLod(uFog,vec2(P.x/uRes.x,P.y/uLayerH),0.).r;
   vec4 a=runner(P,92.,.31),b=runner(P,151.,.77),d=a.z>0.?a:b;
   float open=max(wiped,max(a.w,b.w));
+  if(uFogged>1.5)open*=1.-smoothstep(uKeep-110.,uKeep-10.,P.y);
   float dry=smoothstep(.05,.4,open);
   if(d.z<.5)d=beads(P+13.,74.,dry);
   if(d.z<.5)d=beads(P+31.,43.,dry);
   if(d.z<.5)d=beads(P,19.,dry);
   float o=smoothstep(.22,.66,open);
-  vec3 mist=mix(world(p,5.4),vec3(.985,.99,.95),.50+.16*noise(P*.010));
+  vec3 mist=mix(world(p,5.4),vec3(.985,.99,.95),(uFogged>1.5?.60:.50)+.16*noise(P*.010));
   vec3 c=mix(mist,world(p,0.),o);
   c*=1.-.16*o*(1.-o)*4.;                    // water gathers along the edge of a wiped streak
   if(d.z>.5){
@@ -215,26 +196,7 @@ void main(){
   vec2 p=vec2(gl_FragCoord.x,uRes.y*uScale-gl_FragCoord.y)/uScale;
   vec3 c;
   const vec2 L=vec2(-.55,-.835);           // light comes from the upper left
-  vec2 q=p-uLens.xy;float R=uLens.z,d=length(q)/max(R,1.);
-  if(R>1.&&d<1.){
-    // flat middle, steep bevel: the rim pulls in what lies further along
-    float bev=smoothstep(.70,1.,d);
-    float k=.94-.62*bev*bev*bev;
-    float ab=.004+.075*bev*bev;
-    vec2 a=uLens.xy+q*(k-ab),b=uLens.xy+q*k,e=uLens.xy+q*(k+ab);
-    c=vec3(inside(a).r,inside(b).g,inside(e).b);
-    vec2 n=q/max(length(q),.001);
-    // the last few pixels are the ground edge, bottle green like float glass seen side-on
-    float edge=smoothstep(.915,.985,d);
-    c=mix(c,outside(uLens.xy+n*R*(1.25-.5*(d-.9)*10.),2.)*vec3(.55,1.05,.92)+vec3(.02,.12,.10),edge*.72);
-    float lit=max(dot(n,L),0.),back=max(dot(n,-L),0.);
-    c+=vec3(1)*pow(lit,3.)*smoothstep(.80,.97,d)*(1.-smoothstep(.985,1.,d))*.95;
-    c+=vec3(.75,1.,.95)*pow(back,5.)*smoothstep(.84,.96,d)*(1.-smoothstep(.98,1.,d))*.75;
-    c*=1.-.16*smoothstep(.55,.95,d)*back;
-    // a soft window reflection
-    vec2 w=q/R-vec2(-.34,-.52);w=mat2(.86,-.5,.5,.86)*w;
-    c+=vec3(1)*.17*smoothstep(.05,-.05,box(w,vec2(.36,.10),.10))*(1.-bev);
-  }else{
+  {
     int hit=-1;float best=1e5;vec2 bp=vec2(0);vec4 bx=vec4(0);
     for(int i=0;i<8;i++){if(i>=uPanes)break;vec4 r=uPane[i];float s=box(p-r.xy,r.zw,min(26.,r.w));
       if(s<best){best=s;hit=i;bp=p-r.xy;bx=r;}}
@@ -256,7 +218,7 @@ void main(){
       float side=abs(p.x-uRod.x);
       if(uRod.y>0.&&side<uRod.y&&p.y<uRod.z)c=rod(p);
       else{
-        c=uFogged>0.&&p.y<uEnd?window(p):uFlood>0.?flooded(p):world(p,0.);
+        c=uFogged>0.&&p.y<uEnd?window(p):world(p,0.);
         if(uRod.y>0.&&p.y<uRod.z){
           c*=1.-.42*exp(-(side-uRod.y)/(p.x>uRod.x?26.:9.));
           c+=vec3(.55,.95,.88)*(p.x>uRod.x?.55:0.)*exp(-pow((side-uRod.y*1.7)/7.,2.));
@@ -267,12 +229,6 @@ void main(){
         c+=vec3(.75,.95,.95)*(.13*smoothstep(.0,.004,k-.50)*smoothstep(.0,.004,.61-k)+.09*smoothstep(.0,.004,k-.635)*smoothstep(.0,.004,.665-k));
       }
       if(hit>=0)c*=1.-.34*exp(-max(box(bp-vec2(5.,12.),bx.zw,rad),0.)/20.);
-    }
-    if(R>1.){
-      vec2 s=q-vec2(.10,.15)*R;c*=1.-.50*exp(-max(length(s)-R*.96,0.)/(R*.11));
-      // light the glass gathers on the far side
-      vec2 z=q/R;float a=max(dot(normalize(z),-L),0.);
-      c+=vec3(.55,.95,.88)*pow(a,9.)*exp(-abs(length(z)-1.10)*17.)*.85;
     }
   }
   o=vec4(c+(hash(gl_FragCoord.xy)-.5)/200.,1.);
@@ -316,27 +272,6 @@ void main(){
   o=vec4(c,1.);
 }`;
 
-  /* The homepage's water: a wave equation on a coarse grid. Red is the height now, green the height
-     one step ago. It is worked out on the GPU and moves with the page when that scrolls. */
-  var POND = `#version 300 es
-precision highp float;
-uniform sampler2D uPond;
-uniform vec2 uGrid;
-uniform float uShift;
-uniform int uDrops;
-uniform vec4 uDrop[10];     // x, y, radius in cells, and how hard it lands
-out vec4 o;
-void main(){
-  vec2 q=1./uGrid,uv=gl_FragCoord.xy*q+vec2(0.,uShift);
-  #define T(x,y) textureLod(uPond,uv+vec2(x,y)*q,0.).rg
-  vec2 s=textureLod(uPond,uv,0.).rg;
-  vec2 a=.2*(T(1.,0.)+T(-1.,0.)+T(0.,1.)+T(0.,-1.))+.05*(T(1.,1.)+T(-1.,1.)+T(1.,-1.)+T(-1.,-1.));
-  // a little of the neighbours' speed: thick water, which rounds off the small jagged ripples
-  float h=(s.r+mix(s.r-s.g,a.r-a.g,.16)*.990+1.25*(a.r-s.r))*.9975;
-  for(int i=0;i<10;i++){if(i>=uDrops)break;vec2 d=(gl_FragCoord.xy-uDrop[i].xy)/uDrop[i].z;h+=uDrop[i].w*exp(-dot(d,d));}
-  o=vec4(clamp(h,-3.,3.),s.r,0.,1.);
-}`;
-
   function shader(type, src) {
     var s = gl.createShader(type);
     gl.shaderSource(s, src); gl.compileShader(s);
@@ -353,7 +288,7 @@ void main(){
   var prog, painter, breaker = null, U = {}, V = {};
   try { prog = program(FRAG); painter = program(CITY); if (isGate) breaker = program(SHARD_FRAG, SHARD_VERT); } catch (e) { console.error(e); root.classList.add("no-gl"); return; }
   gl.useProgram(prog);
-  var NAMES = ["uFlood", "uPond", "uPondAt", "uBreak", "uGate", "uFogged", "uEnd", "uFog", "uHit", "uRes", "uScale", "uCam", "uZoom", "uTime", "uLayerY", "uLayerH", "uLens", "uRod", "uPane", "uPanes",
+  var NAMES = ["uKeep", "uBreak", "uGate", "uFogged", "uEnd", "uFog", "uHit", "uRes", "uScale", "uCam", "uZoom", "uTime", "uLayerY", "uLayerH", "uRod", "uPane", "uPanes",
     "uCity", "uBase", "uRoads", "uWater", "uVeg", "uClaim", "uTruth"];
   NAMES.forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); if (breaker) V[n] = gl.getUniformLocation(breaker, n); });
   var screenArray = gl.createVertexArray(); gl.bindVertexArray(screenArray);
@@ -381,7 +316,7 @@ void main(){
   makeTexture("uRoads", 0, gl.MIRRORED_REPEAT); makeTexture("uWater", 1, gl.MIRRORED_REPEAT);
   makeTexture("uVeg", 2, gl.MIRRORED_REPEAT);
   makeTexture("uClaim", 3, gl.CLAMP_TO_EDGE); makeTexture("uTruth", 4, gl.CLAMP_TO_EDGE);
-  makeTexture("uCity", 5, gl.MIRRORED_REPEAT); makeTexture("uFog", 6, gl.CLAMP_TO_EDGE); makeTexture("uPond", 7, gl.CLAMP_TO_EDGE);
+  makeTexture("uCity", 5, gl.MIRRORED_REPEAT); makeTexture("uFog", 6, gl.CLAMP_TO_EDGE);
 
   var citySize = Math.min(fine ? 4096 : 2048, gl.getParameter(gl.MAX_TEXTURE_SIZE));
   function paintCity() {
@@ -420,7 +355,7 @@ void main(){
   if (!fine) root.classList.add("touch");
   var W = 0, H = 0, tall = 0, heroH = 0, docH = 0, px = 1, quality = 0, refit = false;
   var saved = {}; try { saved = JSON.parse(sessionStorage.getItem("glass") || "{}"); } catch (e) {}
-  function remember() { try { sessionStorage.setItem("glass", JSON.stringify({ quality: quality, still: pond.dropped })); } catch (e) {} }
+  function remember() { try { sessionStorage.setItem("glass", JSON.stringify({ quality: quality})); } catch (e) {} }
   var view = { x: 0, y: 0, zoom: 0 };   // map position of the hero's top-left corner
 
   function measure() {
@@ -432,14 +367,10 @@ void main(){
     // pixels per map width: wide enough for the route, never less than the screen needs
     px = isScene ? Math.max(W * 1.72, H * 1.75, 1150) : Math.max(W * 1.35, 1500);
     view.zoom = 1 / px;
-    if (isHome) {
-      // the marked route runs from x .462 to .800; keep it in the open part above the sentence
-      var small = W < 760;
-      view.x = (small ? .636 : .615) - (small ? .5 : .56) * W / px;
-      view.y = .549 - (small ? .24 : .37) * heroH / px;
-    } else if (isScene) {
-      // the busiest part of the plan, from Charbagh to Hazratganj, sits right of the seam
-      view.x = .43 - .72 * W / px; view.y = .575 - .40 * heroH / px;
+    if (isScene) {
+      // the busiest part of the plan, from Charbagh to Hazratganj, sits a little right of the middle
+      // (the homepage looks a little further north-east, where the river bends)
+      view.x = (isHome ? .53 : .43) - .72 * W / px; view.y = (isHome ? .50 : .575) - .40 * heroH / px;
     } else {
       var at = (hero && hero.dataset.at || ".5,.5").split(",");
       view.x = +at[0] - .5 * W / px; view.y = +at[1] - .35 * H / px;
@@ -450,83 +381,14 @@ void main(){
     var room = Math.max(0, .97 - view.y - (heroH + H) / px) * px;
     var left = Math.max(1, docH - heroH - H);
     var drift = isScene ? Math.min(.22, room / left) : 0;
-    return [view.x + (isScene && !isHome ? .22 * Math.min(1, rest / left) : 0), view.y + (first * (isScene ? 1 : .35) + rest * drift - OVER) / px];
+    return [view.x + (isScene ? .22 * Math.min(1, rest / left) : 0), view.y + (first * (isScene ? 1 : .35) + rest * drift - OVER) / px];
   }
 
-  /* ---------- the two drawings under and over the glass ---------- */
-  var plan = null, august = null, spots = null;
+  /* ---------- the drawings on the map and the glass ---------- */
+  var plan = null, august = null;
   var PLACES = [["Charbagh", .3412, .6731], ["Chowk", .2034, .4362], ["Hazratganj", .4551, .5256, 24], ["Gomti Nagar", .7908, .5389, 62],
     ["Indira Nagar", .7361, .3351], ["Aliganj", .4751, .1769], ["Nishat Ganj", .5187, .4367], ["Vibhuti Khand", .8216, .4389],
     ["Mahanagar", .5383, .3895], ["Aminabad", .3448, .5679, 26], ["Vikas Nagar", .5749, .2525], ["Khadra", .2803, .3491]];
-
-  function drawLayers() {
-    if (!isHome || !plan) return;
-    var s = Math.min(quality, 2), small = W < 760;
-    var cv = document.createElement("canvas"); cv.width = Math.round(W * s); cv.height = Math.round(heroH * s);
-    var c = cv.getContext("2d");
-    var X = function (u) { return (u - view.x) * px; }, Y = function (v) { return (v - view.y) * px; };
-    var worst = plan.asg.reduce(function (a, b) { return b.m > a.m ? b : a; });
-    var family = '"Anek", system-ui, sans-serif';
-    var size = Math.min(W * (small ? .158 : .112), heroH * .22, 190), gap = size * .90;
-    var left = small ? 18 : Math.max(32, W * .035);
-    var anchor = document.getElementById("say-slot").getBoundingClientRect();
-    var base = anchor.top + scrollY + size * .80;
-    spots = null;
-
-    function path(pts) {
-      c.beginPath(); pts.forEach(function (q, i) { c[i ? "lineTo" : "moveTo"](X(q[0]), Y(q[1])); });
-    }
-    function paint(truth) {
-      c.setTransform(s, 0, 0, s, 0, 0); c.clearRect(0, 0, W, heroH);
-      c.lineJoin = c.lineCap = "round"; c.textBaseline = "alphabetic";
-      var ink = truth ? "#062B31" : "#FFFFFF";
-      // every assignment in the plan
-      plan.asg.forEach(function (a) {
-        if (a === worst) return;
-        path(a.p); c.strokeStyle = truth ? "rgba(14,105,116,.75)" : "rgba(255,255,255,.72)"; c.lineWidth = 2; c.stroke();
-      });
-      path(worst.p); c.strokeStyle = truth ? "#FFFFFF" : "rgba(4,38,46,.65)"; c.lineWidth = 11; c.stroke();
-      path(worst.p); c.strokeStyle = truth ? "#D1123F" : "#FFE24D"; c.lineWidth = 5; c.stroke();
-      plan.inc.forEach(function (i) {
-        var x = X(i.at[0]), y = Y(i.at[1]); if (y > base - size * .95) return;
-        c.beginPath(); c.arc(x, y, i.sev === "critical" ? 6 : 4, 0, 7);
-        c.fillStyle = truth ? (i.sev === "critical" ? "#D1123F" : "#0E6974") : "#fff"; c.fill();
-        c.lineWidth = 2; c.strokeStyle = truth ? "#fff" : "#04262E"; c.stroke();
-      });
-      // place names
-      c.font = "600 " + (small ? 13 : 15) + "px " + family; c.textAlign = "center";
-      PLACES.forEach(function (q) {
-        var x = X(q[1]), y = Y(q[2]) + (q[3] || 0);
-        if (y > base - size || y < 84) return;
-        if (!truth) { c.strokeStyle = "rgba(4,38,46,.7)"; c.lineWidth = 4; c.strokeText(q[0], x, y); }
-        c.fillStyle = truth ? "#3F6A70" : "rgba(255,255,255,.92)"; c.fillText(q[0], x, y);
-      });
-      // the marked boat
-      var from = worst.p[0], to = worst.p[worst.p.length - 1];
-      var fx = X(from[0]), fy = Y(from[1]), tx = X(to[0]), ty = Y(to[1]);
-      c.beginPath(); c.arc(fx, fy, 8, 0, 7); c.fillStyle = truth ? "#D1123F" : "#FFE24D"; c.fill();
-      c.lineWidth = 3; c.strokeStyle = truth ? "#fff" : "#04262E"; c.stroke();
-      var label = truth ? "10.6 min by road" : "Boat, 5.3 min";
-      c.font = "700 " + (small ? 16 : 20) + "px " + family;
-      var w = c.measureText(label).width + 26, h = small ? 32 : 38;
-      var bx = Math.min(Math.max(tx - w / 2, 8), W - w - 8), by = ty - h - 16;
-      c.beginPath(); c.roundRect(bx, by, w, h, h / 2); c.fillStyle = truth ? "#D1123F" : "#FFE24D"; c.fill();
-      c.fillStyle = truth ? "#fff" : "#04262E"; c.textAlign = "center"; c.fillText(label, bx + w / 2, by + h * .69);
-      // the sentence
-      c.textAlign = "left"; c.font = "700 " + size + "px " + family;
-      if ("letterSpacing" in c) c.letterSpacing = (-size * .035) + "px";
-      if (!truth) { c.shadowColor = "rgba(3,30,37,.55)"; c.shadowBlur = size * .22 * s; }
-      c.fillStyle = ink;
-      c.fillText(truth ? "The road says" : "The plan says", left, base);
-      c.fillText(truth ? "10.6 minutes." : "5.3 minutes.", left, base + gap);
-      c.shadowBlur = 0; c.shadowColor = "transparent";
-      var num = c.measureText("10.6").width;
-      if ("letterSpacing" in c) c.letterSpacing = "0px";
-      spots = { number: [left + num * .5, base + gap - size * .33], label: [bx + w / 2, by + h / 2 + 10] };
-    }
-    paint(false); upload("uClaim", cv, true);
-    paint(true); upload("uTruth", cv, true);
-  }
 
   var FAMILY = '"Anek", system-ui, sans-serif';
   function dot(c, x, y, r, fill, line) {
@@ -553,6 +415,13 @@ void main(){
       c.strokeStyle = dark ? "#fff" : "rgba(4,38,46,.55)"; c.lineWidth = 7; c.stroke(); c.strokeStyle = dark ? "#0E6974" : "#fff"; c.lineWidth = 3; c.stroke();
     });
     plan.inc.forEach(function (i) { dot(c, X(i.at[0]), Y(i.at[1]), i.sev === "critical" ? 8 : 5.5, dark ? "#D1123F" : "#fff", dark ? "#fff" : "#04262E"); });
+  }
+  function placeNames(c, floor) {
+    c.font = "600 15px " + FAMILY; c.textAlign = "center"; c.lineWidth = 4; c.strokeStyle = "rgba(4,38,46,.7)"; c.fillStyle = "#fff";
+    PLACES.forEach(function (q) {
+      var x = (q[1] - view.x) * px, y = (q[2] - view.y) * px + (q[3] || 0); if (y > (floor || heroH) || y < 84) return;
+      c.strokeText(q[0], x, y); c.fillText(q[0], x, y);
+    });
   }
   // a scenario from the August generator on its 0-100 grid, allocated by the August greedy engine
   function augustGrid(c, ox, oy, u) {
@@ -588,12 +457,7 @@ void main(){
     // now
     c.setTransform(s, 0, 0, s, 0, 0); c.lineJoin = c.lineCap = "round";
     planRoutes(c);
-    var X = function (u) { return (u - view.x) * px; }, Y = function (v) { return (v - view.y) * px; };
-    if (!small) PLACES.forEach(function (q) {
-      var x = X(q[1]), y = Y(q[2]) + (q[3] || 0); if (y > base - size || y < 84) return;
-      c.font = "600 15px " + family; c.textAlign = "center"; c.lineWidth = 4; c.strokeStyle = "rgba(4,38,46,.7)";
-      c.strokeText(q[0], x, y); c.fillStyle = "#fff"; c.fillText(q[0], x, y);
-    });
+    if (!small) placeNames(c, base - size);
     title("#fff", true);
     tag(small ? "Now" : "Now: real places, road routes", W - (small ? 18 : left), small ? 74 : 86, "#fff", "#062B31", true);
     upload("uClaim", cv, true);
@@ -711,18 +575,22 @@ void main(){
     });
   }
 
-  /* The archived post: August's grid behind a misted monsoon window that can be wiped. */
+  /* A misted monsoon window that can be wiped. Behind it: today's plan on the homepage, August's grid
+     on the archived post. */
   function drawFog() {
-    if (!isFog || !august) return;
+    if (!(isHome && plan) && !(isFog && august)) return;
     var s = Math.min(quality, 2), cv = document.createElement("canvas"); cv.width = Math.round(W * s); cv.height = Math.round(heroH * s);
     var c = cv.getContext("2d"); c.setTransform(s, 0, 0, s, 0, 0); c.lineJoin = c.lineCap = "round";
-    augustGrid(c, W * .035, W < 760 ? 96 : 104, Math.max(W * .92, heroH) / 100);
-    upload("uTruth", cv, true);
+    if (isFog) { augustGrid(c, W * .035, W < 760 ? 96 : 104, Math.max(W * .92, heroH) / 100); upload("uTruth", cv, true); }
+    else {
+      planRoutes(c); placeNames(c); upload("uClaim", cv, true);
+      mist.keep = document.getElementById("title-slot").getBoundingClientRect().top + scrollY;
+    }
     mist.c.width = Math.max(8, Math.round(W / 5)); mist.c.height = Math.max(8, Math.round(heroH / 5));
     mist.g.fillStyle = "#000"; mist.g.fillRect(0, 0, mist.c.width, mist.c.height); mist.dirty = true;
     if (!mist.shown) { mist.shown = true; mist.auto = still ? 1 : 0; if (still) for (var i = 0; i <= 40; i++) handStroke(i / 40); }
   }
-  var mist = { c: document.createElement("canvas"), g: null, at: null, dirty: false, last: 0, auto: 1, shown: false };
+  var mist = { c: document.createElement("canvas"), g: null, at: null, dirty: false, last: 0, auto: 1, shown: false, keep: 0 };
   mist.g = mist.c.getContext("2d");
   function wipe(x, y) {
     var g = mist.g, r = Math.max(26, Math.min(58, W * .042)) / 5;
@@ -736,11 +604,11 @@ void main(){
     wipe(W * (.10 + .60 * f), heroH * (.17 + .115 * turn) + Math.sin(k * 21) * 8);
     if (k >= 1) mist.at = null;
   }
-  if (isFog) hero.addEventListener("pointermove", function (e) {
+  if (isMisted) hero.addEventListener("pointermove", function (e) {
     if (mist.auto < 1) return;
     wipe(e.clientX, e.clientY + scrollY);
   });
-  if (isFog) ["pointerleave", "pointercancel", "pointerup"].forEach(function (n) { hero.addEventListener(n, function () { mist.at = null; }); });
+  if (isMisted) ["pointerleave", "pointercancel", "pointerup"].forEach(function (n) { hero.addEventListener(n, function () { mist.at = null; }); });
   function breathe(now, dt) {
     if (mist.auto < 1) { mist.auto = Math.min(1, mist.auto + dt / 2100); handStroke(mist.auto); }
     if (!still && now - mist.last > 170) {      // it slowly mists over again
@@ -769,103 +637,6 @@ void main(){
     seam.addEventListener("keydown", function (e) {
       var d = { ArrowLeft: -.05, ArrowRight: .05, ArrowDown: -.05, ArrowUp: .05 }[e.key];
       if (d) { e.preventDefault(); slide((rod.share + d) * W); }
-    });
-  }
-
-  /* ---------- the water on the homepage ---------- */
-  var pond = { on: false, prog: null, tex: [], fb: [], w: 0, h: 0, cell: 3, drops: [], owed: 0, top: 0, until: 0, rain: 0, at: null, slip: 0, blend: 1 };
-  function setupPond() {
-    if (!isHome || still) return;
-    if (!pond.prog) {
-      if (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) return;
-      try { pond.prog = program(POND); } catch (e) { console.error(e); return; }
-      ["uPond", "uGrid", "uShift", "uDrops", "uDrop"].forEach(function (n) { pond[n] = gl.getUniformLocation(pond.prog, n); });
-    }
-    if (pond.dropped || saved.still) return;
-    var size = [W, tall] + ""; if (pond.on && pond.size === size) return;   // same page, new resolution: keep the waves
-    pond.size = size; pond.cell = Math.max(2.6, W / 520); pond.w = Math.round(W / pond.cell); pond.h = Math.round(tall / pond.cell);
-    gl.activeTexture(gl.TEXTURE7);
-    for (var i = 0; i < 2; i++) {
-      pond.tex[i] = pond.tex[i] || gl.createTexture(); pond.fb[i] = pond.fb[i] || gl.createFramebuffer();
-      gl.bindTexture(gl.TEXTURE_2D, pond.tex[i]);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, pond.w, pond.h, 0, gl.RGBA, gl.HALF_FLOAT, null);
-      [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]
-        .forEach(function (k) { gl.texParameteri(gl.TEXTURE_2D, k[0], k[1]); });
-      gl.bindFramebuffer(gl.FRAMEBUFFER, pond.fb[i]);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pond.tex[i], 0);
-      pond.on = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-      if (pond.on) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      if (!pond.on) return;
-    }
-    pond.top = scrollY;
-    if (!pond.greeted) { pond.greeted = true; splash(W * .40, H * .30, Math.min(34, W * .06), W < 760 ? 1 : 1.5); }
-  }
-  // x, y and radius in screen pixels
-  function splash(x, y, r, force) {
-    if (!pond.on || pond.drops.length > 40) return;
-    pond.drops.push([x / pond.cell, (y + OVER) / pond.cell, r / pond.cell, force]); pond.until = performance.now() + 3200; ask();
-  }
-  function flow(dt, top) {
-    if (top < heroH && (pond.rain -= dt) < 0) {
-      pond.rain = 140 + Math.random() * 420;
-      splash(Math.random() * W, Math.random() * H, 9 + Math.random() * 7, -(.35 + Math.random() * .4));
-    }
-    pond.owed = Math.min(pond.owed + dt, 50);
-    var steps = Math.min(dt > 30 ? 3 : 6, Math.floor(pond.owed / 8.33)), shift = (top - pond.top) / tall;
-    pond.owed = steps ? (pond.owed - steps * 8.33) % 8.33 : pond.owed;
-    pond.slip = steps ? 0 : shift; pond.blend = Math.max(0, Math.min(1, pond.owed / 8.33));
-    if (!steps) return;
-    pond.top = top;
-    gl.useProgram(pond.prog); gl.viewport(0, 0, pond.w, pond.h); gl.activeTexture(gl.TEXTURE7);
-    gl.uniform1i(pond.uPond, 7); gl.uniform2f(pond.uGrid, pond.w, pond.h);
-    for (var i = 0; i < steps; i++) {
-      var some = pond.drops.splice(0, 10), flat = new Float32Array(40); some.forEach(function (d, k) { flat.set(d, k * 4); });
-      gl.uniform1f(pond.uShift, i ? 0 : shift); gl.uniform1i(pond.uDrops, some.length); gl.uniform4fv(pond.uDrop, flat);
-      gl.bindTexture(gl.TEXTURE_2D, pond.tex[0]); gl.bindFramebuffer(gl.FRAMEBUFFER, pond.fb[1]);
-      gl.drawArrays(gl.TRIANGLES, 0, 3); pond.tex.reverse(); pond.fb.reverse();
-    }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, pond.tex[0]);
-    gl.viewport(0, 0, canvas.width, canvas.height); gl.useProgram(prog);
-  }
-  if (isHome) {
-    addEventListener("pointermove", function (e) {
-      var a = pond.at, b = pond.at = [e.clientX, e.clientY]; if (!a) return;
-      var far = Math.hypot(b[0] - a[0], b[1] - a[1]), under = scrollY + e.clientY < heroH && e.pointerType === "mouse";
-      // in the header the glass follows the pointer and makes the waves itself
-      if (far > 3 && !under) splash(b[0], b[1], 13, -Math.min(.42, far * .014));
-    }, { passive: true });
-    addEventListener("pointerdown", function (e) { pond.at = [e.clientX, e.clientY]; splash(e.clientX, e.clientY, Math.min(e.clientY + scrollY < heroH ? 46 : 26, W * .06), W < 760 ? -1.3 : -1.9); }, { passive: true });
-  }
-
-  /* ---------- the lens ---------- */
-  var lens = { x: -999, y: -999, r: 0, tx: 0, ty: 0, held: false, touched: false };
-  function lensRadius() { return Math.max(74, Math.min(178, W * .118, heroH * .21)); }
-  function aim(x, y) { lens.tx = Math.max(0, Math.min(W, x)); lens.ty = Math.max(0, Math.min(heroH, y)); wake(); }
-  function setupLens() {
-    if (!isHome || !grip) return;
-    if (!lens.touched) {
-      lens.r = lensRadius();
-      // open on the number in the sentence, then glide to the boat it belongs to
-      var at = spots[setupLens.moved || still ? "label" : "number"];
-      aim(at[0], at[1]); lens.x = lens.tx; lens.y = lens.ty;
-      if (!setupLens.timer && !still) setupLens.timer = setTimeout(function () {
-        setupLens.moved = true; if (!lens.touched) aim(spots.label[0], spots.label[1]);
-      }, 2600);
-    } else lens.r = lensRadius();
-    grip.style.width = grip.style.height = lens.r * 2 + "px"; grip.hidden = false;
-  }
-  if (isHome && grip) {
-    hero.addEventListener("pointermove", function (e) {
-      if (lens.held || (e.pointerType === "mouse" && !e.target.closest("[data-glass]"))) { lens.touched = true; aim(e.clientX, e.clientY + scrollY); }
-    });
-    grip.addEventListener("pointerdown", function (e) {
-      lens.held = lens.touched = true; grip.setPointerCapture(e.pointerId); if (e.pointerType !== "mouse") e.preventDefault();
-    });
-    ["pointerup", "pointercancel"].forEach(function (n) { grip.addEventListener(n, function () { lens.held = false; }); });
-    grip.addEventListener("keydown", function (e) {
-      var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-      if (d) { e.preventDefault(); lens.touched = true; aim(lens.tx + d[0] * 36, lens.ty + d[1] * 36); }
     });
   }
 
@@ -936,23 +707,11 @@ void main(){
       scrollTo({ top: glide.y, behavior: "instant" });
     }
     var top = scrollY, origin = top - OVER, heroSeen = top < heroH;
-    var moving = Math.abs(lens.tx - lens.x) + Math.abs(lens.ty - lens.y) + Math.abs(rod.to - rod.x) > .3 || glide.on || (sheet.dir > 0 ? sheet.t < 3 : sheet.t > 0) || now < pond.until || (isFog && heroSeen && !still);
+    var moving = Math.abs(rod.to - rod.x) > .3 || glide.on || (sheet.dir > 0 ? sheet.t < 3 : sheet.t > 0) || (isMisted && heroSeen && !still);
     // between movements the water only needs about 30 frames a second
     if (now > awake && !moving && dt < 30) { ask(); return; }
     last = now;
     if (!still) clock += dt / 1000;
-    var lx = lens.x, ly = lens.y, slowly = lens.held ? .06 : lens.touched ? .15 : .85;
-    ease(lens, "x", lens.tx, slowly, dt / 1000); ease(lens, "y", lens.ty, slowly, dt / 1000);
-    lx = lens.x - lx; ly = lens.y - ly; var run = Math.hypot(lx, ly);
-    if (pond.on && heroSeen) {
-      // the glass sits in the water: it piles waves up in front and leaves a hollow behind
-      if (run > .8) {
-        var push = Math.min(.26, run * .0105), ux = lx / run * lens.r * .92, uy = ly / run * lens.r * .92;
-        splash(lens.x + ux, lens.y - top + uy, lens.r * .34, push); splash(lens.x - ux, lens.y - top - uy, lens.r * .34, -push);
-      }
-    }
-    if (pond.on) flow(dt, top);
-
     if (rod.held) { rod.x = rod.to; rod.v_x = 0; } else ease(rod, "x", rod.to, rod.swept ? .22 : 1.3, dt / 1000);
 
     if (isGate) {
@@ -960,21 +719,20 @@ void main(){
       if (sheet.dir > 0) sheet.t = Math.min(sheet.t + dt / 1000, 9);
       else if (sheet.t > 0) { sheet.t = Math.max(0, sheet.t - dt / 1000 * 1.35); }
     }
-    if (isFog && heroSeen) breathe(now, dt);
+    if (isMisted && heroSeen) breathe(now, dt);
     var cam = camera(), panes = new Float32Array(32), n = 0;
     paneAt.forEach(function (r) {
       var y = r[1] - origin;
       if (n < 8 && r[2] > 1 && y + r[3] > -60 && y - r[3] < tall + 60) panes.set([r[0], y, r[2], r[3]], n++ * 4);
     });
     function set(L) {
-      gl.uniform2f(L.uRes, W, tall); gl.uniform2f(L.uPondAt, pond.slip, pond.blend); gl.uniform1f(L.uScale, quality);
+      gl.uniform2f(L.uRes, W, tall); gl.uniform1f(L.uScale, quality);
       gl.uniform2f(L.uCam, cam[0], cam[1]); gl.uniform1f(L.uZoom, view.zoom);
       gl.uniform1f(L.uTime, clock); gl.uniform1f(L.uBase, Math.log2(citySize / px / quality) - .45); gl.uniform1f(L.uLayerY, origin); gl.uniform1f(L.uLayerH, Math.max(1, heroH));
-      gl.uniform3f(L.uLens, lens.x, lens.y - origin, isHome && heroSeen ? lens.r : 0);
       gl.uniform3f(L.uRod, rod.x, isWipe && heroSeen ? rod.w : 0, heroH - origin);
       gl.uniform4fv(L.uPane, panes); gl.uniform1i(L.uPanes, n);
-      gl.uniform1f(L.uBreak, heroSeen ? sheet.t : 0); gl.uniform1f(L.uGate, isGate ? 1 : 0); gl.uniform1f(L.uFogged, isFog && heroSeen ? 1 : 0);
-      gl.uniform1f(L.uFlood, pond.on ? 1 : 0); gl.uniform1f(L.uEnd, heroH - origin); gl.uniform2f(L.uHit, sheet.hit[0], sheet.hit[1]);
+      gl.uniform1f(L.uBreak, heroSeen ? sheet.t : 0); gl.uniform1f(L.uGate, isGate ? 1 : 0); gl.uniform1f(L.uFogged, !heroSeen ? 0 : isHome ? 2 : isFog ? 1 : 0); gl.uniform1f(L.uKeep, mist.keep);
+      gl.uniform1f(L.uEnd, heroH - origin); gl.uniform2f(L.uHit, sheet.hit[0], sheet.hit[1]);
     }
     gl.useProgram(prog); set(U); gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (breaker && sheet.t > 0 && heroSeen) {
@@ -983,16 +741,14 @@ void main(){
       gl.bindVertexArray(sheet.array); gl.drawArrays(gl.TRIANGLES, 0, sheet.count); gl.bindVertexArray(screenArray); gl.useProgram(prog);
     }
     if (OVER) canvas.style.transform = "translateY(" + origin + "px)";
-    if (grip && isHome) grip.style.transform = "translate(" + (lens.x - lens.r) + "px," + (lens.y - lens.r) + "px)";
 
     if (seam && isWipe) seam.style.transform = "translateX(" + rod.x + "px)";
 
-    // on a slow GPU, first fewer pixels, then no water, then fewer still. Pages after this one start there
+    // on a slow GPU, draw fewer pixels, in steps. Pages after this one start there
     if ((moving || now < awake) && dt > 5) { frames++; if (dt > (quality > 1.05 ? 22 : 34)) slow++; }
     if (frames >= 30) {
       if (slow > 18) {
         if (quality > 1.05) { quality = quality > 1.3 ? 1.2 : 1; refit = true; }
-        else if (pond.on) { pond.on = false; pond.dropped = true; }   // no water is better than a slow page
         else if (quality > .8) { quality = .75; refit = true; }
         remember();
       }
@@ -1000,7 +756,7 @@ void main(){
     }
     if (moving || now < awake || (!still && heroSeen && !document.hidden)) ask();
   }
-  function resize() { measure(); measurePanes(); drawLayers(); drawWipe(); drawGate(); drawFog(); setupPond(); setupLens(); setupRod(); wake(); }
+  function resize() { measure(); measurePanes(); drawWipe(); drawGate(); drawFog(); setupRod(); wake(); }
 
   var timer = 0, seenW = 0;
   addEventListener("scroll", wake, { passive: true });
