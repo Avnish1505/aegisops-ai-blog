@@ -12,13 +12,12 @@ matter, which the layout shows above the text.
 
 The page is a map of Lucknow under glass. `assets/js/glass.js` draws the city in one WebGL2 canvas
 from four OpenStreetMap-derived images in `assets/map/`, coloured like a false-colour infrared
-image, and bends it under every element marked `data-glass`. The round lens on the homepage shows a
-plain map and the verified numbers. Without WebGL2 the page uses `assets/map/still.webp` and CSS panes.
+image, and bends it under every element marked `data-glass`. Without WebGL2 the page uses `assets/map/still.webp` and CSS panes.
 
 - `assets/css/glass.css`: all styles. `assets/js/home.js`: the homepage. `assets/js/post.js`: posts.
 - A post can set `map: "x,y"` (0 to 1) in its front matter to choose the part of the city behind its title.
-- The homepage lies under water: a small wave simulation on the GPU (`POND` and `flow`) bends the map and the
-  headline. The lens, the pointer, clicks and random raindrops make the waves. It is off with reduced motion.
+- The homepage header is the `fog` window with today's plan behind it. The mist stays behind the title so it can
+  be read (`uKeep`).
 - `design: panes` in the front matter gives a post one pane of glass per section, and `scene` picks its header:
   `wipe` (a glass rod between August's grid and the current map), `gate` (a sheet of glass that breaks
   and mends) or `fog` (August's grid behind a rainy window that can be wiped). `wipe` and `gate` draw
@@ -32,7 +31,7 @@ The city is painted once into a texture at load and only sampled after that. Mou
 the same frame as the drawing (`smoothWheel`), so the glass does not trail behind the text.
 
 On touch screens the canvas scrolls with the page (`OVER`), so the drawing cannot trail behind a finger. On a slow
-device the page first draws fewer pixels, then drops the water, and remembers that for the visit.
+device the page draws fewer pixels, and remembers that for the visit.
 
 Preview locally with `jekyll serve`. The page loads its images and data over HTTP, so opening the
 built files from disk shows only the fallback.

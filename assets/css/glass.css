@@ -53,23 +53,10 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
 .bar nav a{color:var(--ink);text-decoration:none;font-weight:600;padding:.55rem .85rem;border-radius:99px}
 .bar nav a:hover{background:rgba(6,43,49,.09)}
 
-/* hero */
-.hero{position:relative;min-height:100vh;min-height:100svh;padding:6rem var(--gut) clamp(1.4rem,3.6vh,2.6rem);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,23rem);gap:2rem;align-items:end;overflow:hidden}
-.say{height:calc(min(11.2vw,22svh,190px)*1.98);color:#fff}
-.say p{font-weight:700;font-size:min(9vw,140px);line-height:.92;letter-spacing:-.035em;max-width:8.400em}
-.say span{display:none;font-size:.42em;letter-spacing:-.02em;margin-top:.45em}
-.no-gl .say{height:auto}.no-gl .say span{display:block}
-.gl .say p{color:transparent;user-select:none}
-.hero-pane{padding:1.7rem 1.8rem 1.6rem;z-index:2}
-.hero-pane h1{font-size:1.75rem;margin-bottom:.7rem}
-.hero-pane p{font-size:1.0625rem;line-height:1.46}
-.hero-pane .try{margin-top:.8rem;font-weight:650}
+/* text that depends on the renderer or the pointer */
 .gl-only{display:none}.gl-text .gl-only{display:inline}
 .touch-only{display:none}
 @media not all and (hover:hover) and (pointer:fine){.touch-only{display:inline}.fine-only{display:none}}
-.grip{position:absolute;left:0;top:0;border:0;padding:0;background:none;border-radius:50%;cursor:grab;touch-action:none;z-index:1}
-.grip:active{cursor:grabbing}
-.grip:focus-visible{border-radius:50%;outline-color:#fff;outline-offset:6px;box-shadow:none}
 
 /* sections on the map */
 .posts,.break,.path,.gaps{padding:clamp(3.5rem,9vh,7rem) var(--gut) 0;max-width:86rem;margin:auto}
@@ -237,6 +224,9 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
 .wipe.scene-fog h1{line-height:.96;max-width:13em}
 .gl .wipe.scene-fog h1{color:var(--ink)}
 .scene-fog{touch-action:pan-y}
+.wipe.scene-home #title-slot{font-size:min(7.400vw,17svh,136px)}
+.wipe.scene-home h1{line-height:.92;max-width:7.700em}
+.scene-home .gl-only{margin-top:.8rem}
 .smash{min-height:46px;border:0;border-radius:99px;background:var(--rose);color:#fff;font-weight:700;padding:0 1.4rem;cursor:pointer;margin-top:.3rem}
 .smash:hover{background:var(--rose-deep)}
 .wipe-pane{padding:1.6rem 1.8rem;font-size:1.0625rem;line-height:1.46;z-index:3}
@@ -302,15 +292,13 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
   .faults span{background:rgba(255,255,255,.65);padding:.6rem .95rem}
 }
 @media(max-width:900px){
-  .hero{grid-template-columns:minmax(0,1fr);align-content:end;gap:1.1rem}
-  .say{height:calc(min(15.800vw,22svh,190px)*1.94)}
-  .say p{font-size:15vw}
   .slab,.slab:nth-child(2),.slab.is-archived{grid-column:1/-1;margin-top:0}
   .break-head,.path,.foot{grid-template-columns:minmax(0,1fr)}
   .wipe{grid-template-columns:minmax(0,1fr);align-content:end;gap:1rem}
   .wipe #title-slot{font-size:min(14.400vw,18svh)}
   .wipe.scene-gate #title-slot{font-size:min(10.600vw,16svh)}
   .wipe.scene-fog #title-slot{font-size:clamp(1.7rem,7.600vw,3.500rem)}
+  .wipe.scene-home #title-slot{font-size:min(11.500vw,16svh)}
   .part{grid-template-columns:minmax(0,1fr)}
   .prose .part h2{position:static}
   .part.is-intro{font-size:1.15rem}
@@ -320,9 +308,6 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
 @media(max-width:600px){
   body{font-size:1.0625rem}
   .wide{display:none}
-  .hero-pane{padding:1.2rem 1.25rem}
-  .hero-pane h1{font-size:1.45rem;margin-bottom:.45rem}
-  .hero-pane p{font-size:1rem;line-height:1.4}
   .pane{border-radius:22px}
   .change{grid-template-columns:minmax(0,1fr)}
   .gaps dl{grid-template-columns:minmax(0,1fr)}
@@ -337,4 +322,4 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:url(../map/
   .challenge .row{grid-template-columns:minmax(0,1fr)}
 }
 @media(prefers-reduced-motion:reduce){::view-transition-new(root){animation:none!important}html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
-@media print{.sea,.bar,.toc,.grip,.post-nav{display:none}.sheet{box-shadow:none;display:block;max-width:none}body{background:#fff}}
+@media print{.sea,.bar,.toc,.post-nav{display:none}.sheet{box-shadow:none;display:block;max-width:none}body{background:#fff}}
